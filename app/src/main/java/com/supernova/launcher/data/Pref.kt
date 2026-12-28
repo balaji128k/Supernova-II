@@ -21,6 +21,7 @@ import com.supernova.launcher.ui.DrawerTransition
 import com.supernova.launcher.ui.FolderMode
 import com.supernova.launcher.ui.FolderPreviewStyle
 import com.supernova.launcher.ui.FolderScroll
+import com.supernova.launcher.ui.FolderTransition
 import com.supernova.launcher.ui.IndicatorStyle
 import com.supernova.launcher.ui.LabelFont
 import com.supernova.launcher.ui.LaunchAnimation
@@ -278,6 +279,7 @@ object Pref {
     val folderShowName = bool("folder_show_name")
     val folderShowCount = bool("folder_show_count")
     val folderMode = choice("folder_mode", FolderMode.entries)
+    val folderTransition = choice("folder_transition", FolderTransition.entries)
     val folderShadow = bool("folder_shadow")
     val folderGlass = choice("folder_glass", IconGlass.entries)
     val folderGlassFrost = int("folder_glass_frost", 0..PaneGlass.FROST_MAX)

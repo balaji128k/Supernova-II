@@ -14,6 +14,7 @@ import com.supernova.launcher.ui.DrawerTransition
 import com.supernova.launcher.ui.FolderMode
 import com.supernova.launcher.ui.FolderPreviewStyle
 import com.supernova.launcher.ui.FolderScroll
+import com.supernova.launcher.ui.FolderTransition
 import com.supernova.launcher.ui.IndicatorStyle
 import com.supernova.launcher.ui.LabelFont
 import com.supernova.launcher.ui.LaunchAnimation
@@ -402,6 +403,8 @@ data class LauncherPrefs(
     val folderShowCount: Boolean = false,
     // WINDOW = anchored popup card; IMMERSIVE = full-screen folder (FolderMode).
     val folderMode: FolderMode = FolderMode.WINDOW,
+    // How a folder opens: CLASSIC card, BLOOM or ZOOM (FolderTransition).
+    val folderTransition: FolderTransition = FolderTransition.CLASSIC,
     // Drop shadow under the folder card. Off flattens it onto the wallpaper,
     // which is what a translucent folder surface usually wants.
     val folderShadow: Boolean = true,

@@ -32,6 +32,7 @@ import com.supernova.launcher.ui.DrawerTabContent
 import com.supernova.launcher.ui.DrawerTabStyle
 import com.supernova.launcher.ui.FolderMode
 import com.supernova.launcher.ui.FolderScroll
+import com.supernova.launcher.ui.FolderTransition
 import com.supernova.launcher.ui.DesktopSearchBarConfig
 import com.supernova.launcher.ui.DrawerBarPlacement
 import com.supernova.launcher.ui.DrawerSearchBarConfig
@@ -512,6 +513,11 @@ object SettingsCatalogue {
                     R.string.launch_animation, ChoicePreview.Launch,
                     { it.launchAnimation }, { EnumLabels.of(it) }
                 ) { viewModel.set(Pref.launchAnimation, it) }.waitsOn(R.string.disable_animations, noAnimations)
+                    .blockedWhen(phoneAnimationsOff),
+                rows.choice(
+                    R.string.folder_transition, FolderTransition.entries,
+                    { it.folderTransition }, { EnumLabels.of(it) }
+                ) { viewModel.set(Pref.folderTransition, it) }.waitsOn(R.string.disable_animations, noAnimations)
                     .blockedWhen(phoneAnimationsOff),
                 SettingItem.Header(R.string.group_system),
                 // Notification bar / system chrome group (Part E).

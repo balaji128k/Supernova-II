@@ -1045,6 +1045,14 @@
 
     <!-- Phase 6: launch animation -->
     <string name="launch_animation">App animation</string>
+    <!-- How a folder opens. Classic: the folder's card grows out of its icon.
+         Bloom: the home screen fades away and the folder's apps come out of
+         its icon onto the bare wallpaper. Zoom: as Bloom, with the home screen
+         also zooming in toward the folder. -->
+    <string name="folder_transition">Folder animation</string>
+    <string name="folder_transition_classic">Classic</string>
+    <string name="folder_transition_bloom">Bloom</string>
+    <string name="folder_transition_zoom">Zoom</string>
     <string name="anim_system">System default</string>
     <!-- How an opening app appears, named for what it looks like. -->
     <string name="anim_adaptive_icon">Adaptive icon</string>

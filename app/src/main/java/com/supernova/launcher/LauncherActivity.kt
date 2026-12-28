@@ -5157,6 +5157,8 @@ class LauncherActivity :
             adapter = adapter,
             columnsOverride = prefs.folderColumns,
             mode = prefs.folderMode,
+            // Home and dock folders only: the drawer's open as the classic card.
+            transition = prefs.folderTransition,
             scroll = prefs.folderScroll,
             surfaceColor = com.supernova.launcher.ui.theme.Styles.resolve(this, prefs)
                 .of(com.supernova.launcher.ui.theme.SurfaceId.FOLDER).surface,

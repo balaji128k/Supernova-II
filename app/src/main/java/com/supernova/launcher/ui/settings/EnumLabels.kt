@@ -16,6 +16,7 @@ import com.supernova.launcher.ui.DrawerTabBar
 import com.supernova.launcher.ui.FolderMode
 import com.supernova.launcher.ui.FolderPreviewStyle
 import com.supernova.launcher.ui.FolderScroll
+import com.supernova.launcher.ui.FolderTransition
 import com.supernova.launcher.ui.DrawerStyle
 import com.supernova.launcher.ui.HomeOrientation
 import com.supernova.launcher.ui.IndicatorStyle
@@ -222,6 +223,13 @@ object EnumLabels {
     fun of(mode: FolderMode): Int = when (mode) {
         FolderMode.WINDOW -> R.string.folder_mode_window
         FolderMode.IMMERSIVE -> R.string.folder_mode_immersive
+    }
+
+    @StringRes
+    fun of(transition: FolderTransition): Int = when (transition) {
+        FolderTransition.CLASSIC -> R.string.folder_transition_classic
+        FolderTransition.BLOOM -> R.string.folder_transition_bloom
+        FolderTransition.ZOOM -> R.string.folder_transition_zoom
     }
 
     @StringRes
