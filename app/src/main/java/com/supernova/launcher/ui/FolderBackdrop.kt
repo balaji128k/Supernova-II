@@ -62,7 +62,7 @@ internal class FolderBackdrop private constructor(
         // How far ZOOM draws the home screen up toward you by the end.
         private const val ZOOM_TO = 2.2f
 
-        private val HOME_VIEWS = intArrayOf(
+        private val HOME_VIEWS = listOf(
             R.id.workspacePager, R.id.dockBar, R.id.pageIndicator,
             R.id.dockSwipeIndicator, R.id.desktopSearchBar, R.id.desktopSearchWidget
         )
