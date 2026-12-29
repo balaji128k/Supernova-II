@@ -1,0 +1,783 @@
+diff --git a/.github/workflows/build-apk.yml b/.github/workflows/build-apk.yml
+new file mode 100644
+index 0000000..dc9c7a8
+--- /dev/null
++++ b/.github/workflows/build-apk.yml
+@@ -0,0 +1,37 @@
++name: Build debug APK
++
++# Builds an installable APK of this branch. Run it from the Actions tab
++# (Run workflow), or it runs on every push except to dev.
++on:
++  workflow_dispatch:
++  push:
++    branches-ignore: [dev]
++
++permissions:
++  contents: read
++
++jobs:
++  build:
++    runs-on: ubuntu-latest
++    timeout-minutes: 40
++    steps:
++      - uses: actions/checkout@v7
++        with:
++          persist-credentials: false
++      - uses: actions/setup-java@v6
++        with:
++          distribution: temurin
++          java-version: '17'
++          cache: gradle
++      - name: Install Android build platform
++        run: |
++          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0"
++      - name: Build the debug APK
++        run: ./gradlew :app:assembleOfflineDebug --no-daemon
++      - name: Upload the APK
++        uses: actions/upload-artifact@v7
++        with:
++          name: supernova-folder-animation-apk
++          path: app/build/outputs/apk/offline/debug/*.apk
++          if-no-files-found: error
++          retention-days: 14
+diff --git a/app/src/main/java/com/supernova/launcher/LauncherActivity.kt b/app/src/main/java/com/supernova/launcher/LauncherActivity.kt
+index 5c6ec62..3bdbda0 100644
+--- a/app/src/main/java/com/supernova/launcher/LauncherActivity.kt
++++ b/app/src/main/java/com/supernova/launcher/LauncherActivity.kt
+@@ -5231,6 +5231,8 @@ class LauncherActivity :
+             adapter = adapter,
+             columnsOverride = prefs.folderColumns,
+             mode = prefs.folderMode,
++            // Home and dock folders only: the drawer's open as the classic card.
++            transition = prefs.folderTransition,
+             scroll = prefs.folderScroll,
+             surfaceColor = com.supernova.launcher.ui.theme.Styles.resolve(this, prefs)
+                 .of(com.supernova.launcher.ui.theme.SurfaceId.FOLDER).surface,
+diff --git a/app/src/main/java/com/supernova/launcher/data/Models.kt b/app/src/main/java/com/supernova/launcher/data/Models.kt
+index 8ac7a73..4936077 100644
+--- a/app/src/main/java/com/supernova/launcher/data/Models.kt
++++ b/app/src/main/java/com/supernova/launcher/data/Models.kt
+@@ -14,6 +14,7 @@ import com.supernova.launcher.ui.DrawerTransition
+ import com.supernova.launcher.ui.FolderMode
+ import com.supernova.launcher.ui.FolderPreviewStyle
+ import com.supernova.launcher.ui.FolderScroll
++import com.supernova.launcher.ui.FolderTransition
+ import com.supernova.launcher.ui.IndicatorStyle
+ import com.supernova.launcher.ui.LabelFont
+ import com.supernova.launcher.ui.LaunchAnimation
+@@ -399,6 +400,8 @@ data class LauncherPrefs(
+     val folderShowCount: Boolean = false,
+     // WINDOW = anchored popup card; IMMERSIVE = full-screen folder (FolderMode).
+     val folderMode: FolderMode = FolderMode.WINDOW,
++    // How a folder opens: CLASSIC card, BLOOM or ZOOM (FolderTransition).
++    val folderTransition: FolderTransition = FolderTransition.CLASSIC,
+     // Drop shadow under the folder card. Off flattens it onto the wallpaper,
+     // which is what a translucent folder surface usually wants.
+     val folderShadow: Boolean = true,
+diff --git a/app/src/main/java/com/supernova/launcher/data/Pref.kt b/app/src/main/java/com/supernova/launcher/data/Pref.kt
+index 224c87b..efac9df 100644
+--- a/app/src/main/java/com/supernova/launcher/data/Pref.kt
++++ b/app/src/main/java/com/supernova/launcher/data/Pref.kt
+@@ -21,6 +21,7 @@ import com.supernova.launcher.ui.DrawerTransition
+ import com.supernova.launcher.ui.FolderMode
+ import com.supernova.launcher.ui.FolderPreviewStyle
+ import com.supernova.launcher.ui.FolderScroll
++import com.supernova.launcher.ui.FolderTransition
+ import com.supernova.launcher.ui.IndicatorStyle
+ import com.supernova.launcher.ui.LabelFont
+ import com.supernova.launcher.ui.LaunchAnimation
+@@ -279,6 +280,7 @@ object Pref {
+     val folderShowName = bool("folder_show_name")
+     val folderShowCount = bool("folder_show_count")
+     val folderMode = choice("folder_mode", FolderMode.entries)
++    val folderTransition = choice("folder_transition", FolderTransition.entries)
+     val folderShadow = bool("folder_shadow")
+     val folderGlass = choice("folder_glass", IconGlass.entries)
+     val folderGlassFrost = int("folder_glass_frost", 0..PaneGlass.FROST_MAX)
+diff --git a/app/src/main/java/com/supernova/launcher/ui/FolderBackdrop.kt b/app/src/main/java/com/supernova/launcher/ui/FolderBackdrop.kt
+new file mode 100644
+index 0000000..b358f5d
+--- /dev/null
++++ b/app/src/main/java/com/supernova/launcher/ui/FolderBackdrop.kt
+@@ -0,0 +1,115 @@
++package com.supernova.launcher.ui
++
++import android.view.View
++import com.supernova.launcher.R
++
++// The home screen behind a folder that opens without a card
++// (FolderTransition.BLOOM and ZOOM): it fades away as the folder's apps come
++// out of their icon, leaving the bare wallpaper, and for ZOOM it is also drawn
++// in toward the folder, about the icon, as it goes.
++//
++// apply(0) is the home screen as it was and apply(1) is gone. restore() puts
++// it back for good, whichever way the folder went: closed, replaced by
++// another, or its window lost. Only one backdrop is live at a time. One that
++// takes over from another (a folder opened in place of a folder) starts from
++// where that one had got to, so the home screen doesn't flash back between.
++internal class FolderBackdrop private constructor(
++    // Each view the folder hides, with the alpha it rests at.
++    private val resting: Map<View, Float>,
++    private val zoom: Boolean,
++    // How far gone the home screen already was when this one took over.
++    private var floor: Float
++) {
++    private var live = true
++
++    // How far gone the home screen was drawn last.
++    private var drawn = floor
++
++    // progress: how far the folder is open, 0 to 1.
++    fun apply(progress: Float) {
++        if (!live) return
++        if (progress >= 1f) floor = 0f
++        val p = maxOf(progress, floor).coerceIn(0f, 1f)
++        drawn = p
++        val alpha = 1f - (p / GONE_AT).coerceAtMost(1f)
++        val scale = if (zoom) 1f + (ZOOM_TO - 1f) * p else 1f
++        for ((view, base) in resting) {
++            view.alpha = base * alpha
++            view.scaleX = scale
++            view.scaleY = scale
++        }
++    }
++
++    // The home screen as it was. Safe to call again, and from a backdrop
++    // that another has taken over from, which then leaves it to that one.
++    fun restore() {
++        if (!live) return
++        live = false
++        if (current === this) current = null
++        for ((view, base) in resting) {
++            view.alpha = base
++            view.scaleX = 1f
++            view.scaleY = 1f
++            view.resetPivot()
++        }
++    }
++
++    companion object {
++        // The eased progress by which the home screen has faded out: it is
++        // gone a little before the apps have settled, as in the reference.
++        private const val GONE_AT = 0.8f
++
++        // How far ZOOM draws the home screen up toward you by the end.
++        private const val ZOOM_TO = 2.2f
++
++        private val HOME_VIEWS = listOf(
++            R.id.workspacePager, R.id.dockBar, R.id.pageIndicator,
++            R.id.dockSwipeIndicator, R.id.desktopSearchBar, R.id.desktopSearchWidget
++        )
++
++        private var current: FolderBackdrop? = null
++
++        // The backdrop for a folder opened from `anchor`, or null where the
++        // folder isn't on the home screen or the dock (the drawer's, a search
++        // result's): those open as the classic card, over what is under them.
++        fun of(anchor: View, zoom: Boolean): FolderBackdrop? {
++            val root = anchor.rootView
++            val views = HOME_VIEWS.mapNotNull { root.findViewById<View>(it) }
++            val pager = root.findViewById<View>(R.id.workspacePager)
++            val dock = root.findViewById<View>(R.id.dockBar)
++            if (!anchor.isInside(pager) && !anchor.isInside(dock)) return null
++
++            // A live one on these same views is the folder this one replaces.
++            val before = current?.takeIf { it.live && it.resting.keys == views.toSet() }
++            if (before == null) current?.live = false
++            val resting = before?.resting ?: views.associateWith { it.alpha }
++            if (zoom && before == null) pivotOn(anchor, views)
++            before?.live = false
++            return FolderBackdrop(resting, zoom, floor = before?.drawn ?: 0f).also { current = it }
++        }
++
++        // The zoom is about the folder's icon: every view scales about that
++        // one point on the screen.
++        private fun pivotOn(anchor: View, views: List<View>) {
++            val icon: View = anchor.findViewById(R.id.icon) ?: anchor.findViewById(R.id.appIcon) ?: anchor
++            val iconAt = IntArray(2).also(icon::getLocationOnScreen)
++            val x = iconAt[0] + icon.width / 2f
++            val y = iconAt[1] + icon.height / 2f
++            for (view in views) {
++                val at = IntArray(2).also(view::getLocationOnScreen)
++                view.pivotX = x - at[0]
++                view.pivotY = y - at[1]
++            }
++        }
++
++        private fun View.isInside(ancestor: View?): Boolean {
++            if (ancestor == null) return false
++            var view: View? = this
++            while (view != null) {
++                if (view === ancestor) return true
++                view = view.parent as? View
++            }
++            return false
++        }
++    }
++}
+diff --git a/app/src/main/java/com/supernova/launcher/ui/FolderBloom.kt b/app/src/main/java/com/supernova/launcher/ui/FolderBloom.kt
+new file mode 100644
+index 0000000..5b49f5a
+--- /dev/null
++++ b/app/src/main/java/com/supernova/launcher/ui/FolderBloom.kt
+@@ -0,0 +1,137 @@
++package com.supernova.launcher.ui
++
++import android.animation.Animator
++import android.animation.AnimatorListenerAdapter
++import android.animation.TimeInterpolator
++import android.animation.ValueAnimator
++import android.view.View
++import android.view.ViewGroup
++import android.view.animation.DecelerateInterpolator
++import com.supernova.launcher.R
++
++// A folder with no card, coming out of its icon and going back into it
++// (FolderTransition.BLOOM and ZOOM).
++//
++// The folder's apps start as a small copy of themselves over the icon and
++// grow, with a move to where they rest, while the home screen behind fades
++// away (FolderBackdrop). The name comes in late, once the apps have mostly
++// arrived. Closing is the same run backwards, and a little quicker.
++//
++// card: laid out, and where it rests. grid and title: the parts of it that
++// fade in at their own time.
++internal class FolderBloom(
++    private val card: ViewGroup,
++    anchor: View,
++    private val grid: View,
++    private val title: View,
++    private val backdrop: FolderBackdrop
++) : FolderMotion {
++
++    private val restX = card.translationX
++    private var restY = card.translationY
++
++    // The icon's centre, in the card's parent.
++    private val iconX: Float
++    private val iconY: Float
++
++    // 0 in the icon, 1 the open folder.
++    private var progress = 0f
++    private var running: ValueAnimator? = null
++
++    override val isRunning: Boolean get() = running != null
++
++    override var onFrame: (() -> Unit)? = null
++
++    init {
++        // The icon alone, not its label or the rest of its cell, as
++        // FolderReveal takes it. A folder opened from somewhere else comes
++        // out of the middle of whatever it was opened from.
++        val icon: View? = anchor.findViewById(R.id.icon) ?: anchor.findViewById(R.id.appIcon)
++        val from = icon ?: anchor
++        val at = IntArray(2).also(from::getLocationOnScreen)
++        val parentAt = IntArray(2).also((card.parent as View)::getLocationOnScreen)
++        iconX = at[0] + from.width * from.scaleX / 2f - parentAt[0]
++        iconY = at[1] + from.height * from.scaleY / 2f - parentAt[1]
++    }
++
++    // In the icon, for the frames before open().
++    override fun prepare() = apply(0f)
++
++    override fun open(durationMs: Long, onOpen: () -> Unit) {
++        run(1f, durationMs, OPEN, onOpen).start()
++    }
++
++    // Back into the icon, from wherever the folder is: still opening, or
++    // lifted clear of the keyboard. Not started. The home screen is back as
++    // it was by the time this ends.
++    override fun close(durationMs: Long): Animator {
++        running?.cancel()
++        // Only an open folder is ever lifted.
++        if (progress >= 1f) restY = card.translationY
++        return run(0f, durationMs, CLOSE) { backdrop.restore() }
++    }
++
++    private fun run(to: Float, durationMs: Long, curve: TimeInterpolator, onEnd: () -> Unit): ValueAnimator =
++        ValueAnimator.ofFloat(progress, to).apply {
++            duration = durationMs
++            interpolator = curve
++            addUpdateListener { apply(it.animatedValue as Float) }
++            addListener(object : AnimatorListenerAdapter() {
++                private var cancelled = false
++
++                override fun onAnimationCancel(animation: Animator) {
++                    cancelled = true
++                }
++
++                override fun onAnimationEnd(animation: Animator) {
++                    if (running === animation) running = null
++                    if (!cancelled) onEnd()
++                }
++            })
++            running = this
++        }
++
++    private fun apply(value: Float) {
++        progress = value
++        val scale = mix(START_SCALE, 1f, value)
++        card.pivotX = card.width / 2f
++        card.pivotY = card.height / 2f
++        card.scaleX = scale
++        card.scaleY = scale
++        // From where the card rests at its size now: it resizes as apps are
++        // taken out of it.
++        card.translationX = mix(iconX - card.left - card.width / 2f, restX, value)
++        card.translationY = mix(iconY - card.top - card.height / 2f, restY, value)
++        grid.alpha = ramp(value, GRID_FROM, GRID_TO)
++        title.alpha = ramp(value, TITLE_FROM, TITLE_TO)
++        backdrop.apply(value)
++        onFrame?.invoke()
++    }
++
++    companion object {
++        // The reference's folder is up in about a third of a second, the
++        // home screen already gone; it goes back in a little under that.
++        const val OPEN_MS = 300L
++        const val CLOSE_MS = 220L
++
++        // The apps' size in the icon, against their size open.
++        private const val START_SCALE = 0.3f
++
++        // The parts of the way over which the apps, and then the name, come
++        // in or go out.
++        private const val GRID_FROM = 0f
++        private const val GRID_TO = 0.2f
++        private const val TITLE_FROM = 0.7f
++        private const val TITLE_TO = 0.98f
++
++        private fun mix(from: Float, to: Float, at: Float) = from + (to - from) * at
++
++        private fun ramp(value: Float, from: Float, to: Float) = ((value - from) / (to - from)).coerceIn(0f, 1f)
++
++        // Away at once and easing into place, with nothing past the end.
++        private val OPEN = Motion.OUT
++
++        // Away at once, without being over in the first few frames.
++        private val CLOSE = DecelerateInterpolator()
++    }
++}
+diff --git a/app/src/main/java/com/supernova/launcher/ui/FolderConfig.kt b/app/src/main/java/com/supernova/launcher/ui/FolderConfig.kt
+index 9f00d16..bbd5e34 100644
+--- a/app/src/main/java/com/supernova/launcher/ui/FolderConfig.kt
++++ b/app/src/main/java/com/supernova/launcher/ui/FolderConfig.kt
+@@ -17,6 +17,26 @@ enum class FolderMode {
+     }
+ }
+ 
++// How a folder opens and closes (folderTransition pref). CLASSIC is the card
++// that grows out of its icon. BLOOM and ZOOM have no card: the home screen
++// fades away and the folder's apps come out of the icon onto the bare
++// wallpaper (FolderBloom). ZOOM also zooms the home screen in toward the
++// folder as it fades. Both need animations on and a folder opened from the
++// home screen or dock; anywhere else the folder opens as CLASSIC.
++@kotlinx.serialization.Serializable(with = FolderTransition.Names::class)
++enum class FolderTransition {
++    CLASSIC,
++    BLOOM,
++    ZOOM;
++
++    // Its name in the store and in a backup, read back leniently.
++    object Names : SettingEnumSerializer<FolderTransition>("FolderTransition", entries, CLASSIC)
++
++    companion object {
++        fun fromName(name: String): FolderTransition = Names.parse(name)
++    }
++}
++
+ // How folder content moves when it overflows: vertical scrolling or
+ // horizontal paging.
+ @kotlinx.serialization.Serializable(with = FolderScroll.Names::class)
+diff --git a/app/src/main/java/com/supernova/launcher/ui/FolderPopup.kt b/app/src/main/java/com/supernova/launcher/ui/FolderPopup.kt
+index 65bf85a..c82d61e 100644
+--- a/app/src/main/java/com/supernova/launcher/ui/FolderPopup.kt
++++ b/app/src/main/java/com/supernova/launcher/ui/FolderPopup.kt
+@@ -93,6 +93,11 @@ class FolderPopup(private val context: Context) {
+         adapter: FolderMemberAdapter,
+         columnsOverride: Int = 0,
+         mode: FolderMode = FolderMode.WINDOW,
++        // How it opens (folderTransition pref). BLOOM and ZOOM have no card
++        // and a full-screen window, so mode, surface, glass, blur and the
++        // dock clearance don't apply to them; they need animate, and a
++        // folder opened from the home screen or the dock, or this is CLASSIC.
++        transition: FolderTransition = FolderTransition.CLASSIC,
+         scroll: FolderScroll = FolderScroll.VERTICAL,
+         // Resolved FOLDER surface; null keeps the drawable's default color.
+         surfaceColor: Int? = null,
+@@ -144,6 +149,14 @@ class FolderPopup(private val context: Context) {
+         // the card takes focus and would drop it a step late otherwise.
+         anchor.hideKeyboardForWindow()
+ 
++        // The home screen the folder fades away, when it opens without a card.
++        val backdrop = if (animate && transition != FolderTransition.CLASSIC) {
++            FolderBackdrop.of(anchor, zoom = transition == FolderTransition.ZOOM)
++        } else {
++            null
++        }
++        val bare = backdrop != null
++
+         parts.stop()
+         val binding = parts.takeCard()
+         adapter.newTile = parts::takeTile
+@@ -165,7 +178,7 @@ class FolderPopup(private val context: Context) {
+                 (binding.folderCard.background?.mutate() as? GradientDrawable)?.setColor(color)
+             }
+         }
+-        if (glass != null) {
++        if (glass != null && !bare) {
+             val density = context.resources.displayMetrics.density
+             binding.folderCard.background = GlassPillDrawable(
+                 glass,
+@@ -174,6 +187,8 @@ class FolderPopup(private val context: Context) {
+                 edgePx = GLASS_EDGE_DP * density
+             )
+         }
++        // No card: the apps and their name sit on the wallpaper itself.
++        if (bare) binding.folderCard.background = null
+         // The title row reads on the card's own color: a fixed hint was white
+         // on the light theme's white card. The hint only shows while the name
+         // is being edited, as a cleared name shows nothing (#426). It is
+@@ -201,7 +216,9 @@ class FolderPopup(private val context: Context) {
+             }
+         }
+ 
+-        val immersive = mode == FolderMode.IMMERSIVE
++        val immersive = mode == FolderMode.IMMERSIVE || bare
++        // The dock fades away with the rest of the home screen.
++        val dockTop = keepAboveScreenY.takeUnless { bare }
+         val metrics = context.resources.displayMetrics
+         val columns = columnsFor(context, members.size, columnsOverride, immersive, adapter.iconScale)
+ 
+@@ -215,7 +232,7 @@ class FolderPopup(private val context: Context) {
+         // the room above it (less the title row and the card's padding,
+         // estimated: the card isn't measured yet).
+         val screenTop = IntArray(2).also(anchor.rootView::getLocationOnScreen)[1]
+-        val roomAboveDock = keepAboveScreenY?.let { y ->
++        val roomAboveDock = dockTop?.let { y ->
+             y - screenTop - context.dp(STATUS_ROOM_DP) - context.dp(DOCK_GAP_DP) - 2 * context.dp(CARD_MARGIN_DP) -
+                 context.dp(if (showTitle) CARD_CHROME_DP else CARD_PADDING_DP)
+         }
+@@ -225,10 +242,12 @@ class FolderPopup(private val context: Context) {
+         ).coerceAtLeast(context.dp(MIN_GRID_DP))
+         // A full-screen card centres between the bars and, over the dock,
+         // above it.
+-        val dockClearance = keepAboveScreenY?.let { y ->
++        val dockClearance = dockTop?.let { y ->
+             screenTop + anchor.rootView.height - y + context.dp(DOCK_GAP_DP)
+         } ?: 0
+         adapter.cellWidthPx = gridWidth / columns
++        val titleRow = binding.folderFooter.root
++        if (bare) arrangeBare(binding.folderCard, binding.folderFooter, gridWidth)
+ 
+         var closing = false
+         when (scroll) {
+@@ -276,7 +295,7 @@ class FolderPopup(private val context: Context) {
+         }
+         binding.folderCard.viewTreeObserver.addOnWindowFocusChangeListener(nameOnFocus)
+ 
+-        if (!shadow || glass != null) binding.folderCard.elevation = 0f
++        if (!shadow || glass != null || bare) binding.folderCard.elevation = 0f
+ 
+         binding.folderGrid.adapter = adapter
+         adapter.submit(members)
+@@ -328,7 +347,7 @@ class FolderPopup(private val context: Context) {
+         // Under the glass, in a window of its own (FolderBlur); null where
+         // there's no glass, no blur asked for, or the phone doesn't blur.
+         val cornerPx = context.dp((cornerRadiiDp?.min() ?: DEFAULT_WINDOW_RADIUS_DP.toFloat()).coerceAtLeast(0f))
+-        val blurAsked = if (glass != null && WindowBlur.isSupported(context)) blurPercent else 0
++        val blurAsked = if (glass != null && !bare && WindowBlur.isSupported(context)) blurPercent else 0
+         val blur = if (blurAsked > 0 && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+             FolderBlur(context, blurPercent, cornerPx)
+         } else {
+@@ -336,14 +355,15 @@ class FolderPopup(private val context: Context) {
+         }
+         // The root always fills the window so the card can expand from the
+         // icon underneath it; WINDOW mode just keeps the scrim transparent.
+-        if (immersive) binding.folderScrim.setBackgroundColor(IMMERSIVE_SCRIM)
++        if (immersive && !bare) binding.folderScrim.setBackgroundColor(IMMERSIVE_SCRIM)
+         binding.folderCard.layoutParams = FrameLayout.LayoutParams(
+             if (immersive) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT,
+             ViewGroup.LayoutParams.WRAP_CONTENT,
+             if (immersive) Gravity.CENTER else Gravity.TOP or Gravity.START
+         ).apply { if (immersive) setMargins(context.dp(24), context.dp(24), context.dp(24), context.dp(24)) }
+-        // The card swallows taps; only true outside taps reach the scrim.
+-        binding.folderCard.isClickable = true
++        // The card swallows taps; only true outside taps reach the scrim. With
++        // no card, a tap anywhere but on an app closes the folder.
++        binding.folderCard.isClickable = !bare
+ 
+         // Where the card rests once positioned: over its icon in WINDOW mode,
+         // centred in IMMERSIVE.
+@@ -351,7 +371,7 @@ class FolderPopup(private val context: Context) {
+ 
+         // Out of the folder icon and back into it, set once the card is laid
+         // out. Closed before that, there is nothing to see go.
+-        var reveal: FolderReveal? = null
++        var reveal: FolderMotion? = null
+ 
+         // The blur onto the card as it is drawn now: its outline's box, through
+         // its scale and move, on screen. Out of its icon and back into it,
+@@ -375,7 +395,7 @@ class FolderPopup(private val context: Context) {
+         fun collapse(): Animator {
+             binding.root.animate().cancel()
+             binding.folderCard.animate().cancel()
+-            val closeMs = (FolderReveal.CLOSE_MS * speed).toLong()
++            val closeMs = ((if (bare) FolderBloom.CLOSE_MS else FolderReveal.CLOSE_MS) * speed).toLong()
+             // The card keeps its color most of the way, so it is seen to go
+             // back into the icon, and fades as it gets there. A full-screen
+             // card's dimming goes with it.
+@@ -458,6 +478,19 @@ class FolderPopup(private val context: Context) {
+                 blur?.fadeIn(0L, 0L)
+                 return
+             }
++            if (backdrop != null) {
++                // Nothing of it shows before it opens: the apps and the name
++                // are clear, and there is no card or dimming to see.
++                val bloom = FolderBloom(binding.folderCard, anchor, binding.folderGrid, titleRow, backdrop)
++                reveal = bloom
++                bloom.prepare()
++                binding.root.alpha = 1f
++                binding.root.doOnPreDraw {
++                    if (closing) return@doOnPreDraw
++                    bloom.open((FolderBloom.OPEN_MS * speed).toLong()) { clearKeyboard() }
++                }
++                return
++            }
+             val opening = FolderReveal(binding.folderCard, anchor, cornerPx)
+             opening.onFrame = ::coverBlur
+             reveal = opening
+@@ -528,6 +561,19 @@ class FolderPopup(private val context: Context) {
+             })
+         }
+ 
++        if (backdrop != null) {
++            binding.root.addOnAttachStateChangeListener(object : View.OnAttachStateChangeListener {
++                override fun onViewAttachedToWindow(v: View) = Unit
++
++                // However the folder's window goes (closed, replaced, the
++                // screen changed under it), the home screen is put back.
++                override fun onViewDetachedFromWindow(v: View) {
++                    v.removeOnAttachStateChangeListener(this)
++                    backdrop.restore()
++                }
++            })
++        }
++
+         if (immersive) layOutInScreen(popup, binding.root)
+         // The blur's window first, so the card's lies over it.
+         blur?.show()
+@@ -535,12 +581,32 @@ class FolderPopup(private val context: Context) {
+             popup.showAtLocation(anchor, Gravity.CENTER, 0, 0)
+         } catch (e: WindowManager.BadTokenException) {
+             blur?.dismiss()
++            backdrop?.restore()
+             throw e
+         }
+         if (immersive) layOutBehindBars(binding.root)
+         return popup
+     }
+ 
++    // The card-less folder's name goes above the apps, as the reference has
++    // it, large and plain and starting where the apps do. The card is built
++    // for one use, so its footer can be moved to the top, without the divider.
++    private fun arrangeBare(card: ViewGroup, footer: FolderFooterBinding, gridWidth: Int) {
++        val row = footer.root
++        card.removeView(row)
++        card.addView(row, 0)
++        footer.folderDivider.visibility = View.GONE
++        val inset = ((context.resources.displayMetrics.widthPixels - 2 * context.dp(BARE_MARGIN_DP) - gridWidth) / 2)
++            .coerceAtLeast(0)
++        (row.layoutParams as ViewGroup.MarginLayoutParams).apply {
++            marginStart = inset
++            marginEnd = inset
++            topMargin = context.dp(BARE_TITLE_GAP_DP)
++        }
++        footer.folderTitle.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, BARE_TITLE_SP)
++        footer.folderTitle.typeface = android.graphics.Typeface.DEFAULT
++    }
++
+     // A popup window fits inside the system bars by default, so the
+     // full-screen scrim stopped at them and transparent bars showed the
+     // undimmed wallpaper as two bright bands (#256). These let the window
+@@ -767,6 +833,12 @@ class FolderPopup(private val context: Context) {
+ 
+         private const val LIFT_MS = 200L
+ 
++        // The card-less folder's name: its size, the gap over it, and the
++        // card's margin (the same 24dp the full-screen card keeps).
++        private const val BARE_TITLE_SP = 24f
++        private const val BARE_TITLE_GAP_DP = 8
++        private const val BARE_MARGIN_DP = 24
++
+         // Room left between the card's title row and the keyboard's top.
+         private const val KEYBOARD_GAP_DP = 12
+         // A window card's distance from the screen's edges, wide enough for
+diff --git a/app/src/main/java/com/supernova/launcher/ui/FolderReveal.kt b/app/src/main/java/com/supernova/launcher/ui/FolderReveal.kt
+index 6a3f983..aaa1dd3 100644
+--- a/app/src/main/java/com/supernova/launcher/ui/FolderReveal.kt
++++ b/app/src/main/java/com/supernova/launcher/ui/FolderReveal.kt
+@@ -12,6 +12,25 @@ import androidx.core.view.children
+ import com.supernova.launcher.R
+ import kotlin.math.min
+ 
++// What FolderPopup needs of the motion that opens and closes a folder: the
++// classic card out of its icon (FolderReveal), or the card-less bloom
++// (FolderBloom).
++interface FolderMotion {
++    // The folder moves on its own until it is open.
++    val isRunning: Boolean
++
++    // After each frame's move, in the same frame.
++    var onFrame: (() -> Unit)?
++
++    // In the icon, for the frames before open().
++    fun prepare()
++
++    fun open(durationMs: Long, onOpen: () -> Unit)
++
++    // Back into the icon, from wherever the folder is. Not started.
++    fun close(durationMs: Long): Animator
++}
++
+ // A folder's card coming out of its icon, and going back into it.
+ //
+ // It starts as a round tile over the icon, at the icon's size, and opens out
+@@ -21,7 +40,7 @@ import kotlin.math.min
+ //
+ // card: laid out, and where it rests. cornerPx: its own corners, the
+ // smallest of them, so the outline never cuts into what it ends as.
+-class FolderReveal(private val card: ViewGroup, anchor: View, private val cornerPx: Float) {
++class FolderReveal(private val card: ViewGroup, anchor: View, private val cornerPx: Float) : FolderMotion {
+ 
+     private val restX = card.translationX
+     private var restY = card.translationY
+@@ -36,11 +55,11 @@ class FolderReveal(private val card: ViewGroup, anchor: View, private val corner
+     private var running: ValueAnimator? = null
+ 
+     // The card moves on its own until it is open.
+-    val isRunning: Boolean get() = running != null
++    override val isRunning: Boolean get() = running != null
+ 
+     // After each frame's move, in the same frame: the folder's blur follows
+     // the card with it.
+-    var onFrame: (() -> Unit)? = null
++    override var onFrame: (() -> Unit)? = null
+ 
+     init {
+         // The icon alone, not its label or the rest of its cell. A folder
+@@ -77,13 +96,13 @@ class FolderReveal(private val card: ViewGroup, anchor: View, private val corner
+     }
+ 
+     // In the icon, for the frames before open().
+-    fun prepare() {
++    override fun prepare() {
+         card.outlineProvider = outline
+         card.clipToOutline = true
+         apply(0f)
+     }
+ 
+-    fun open(durationMs: Long, onOpen: () -> Unit) {
++    override fun open(durationMs: Long, onOpen: () -> Unit) {
+         run(1f, durationMs, SPRING) {
+             // The card's own background shapes it again, as it resizes.
+             card.outlineProvider = ViewOutlineProvider.BACKGROUND
+@@ -94,7 +113,7 @@ class FolderReveal(private val card: ViewGroup, anchor: View, private val corner
+ 
+     // Back into the icon, from wherever the card is: still opening, or
+     // lifted clear of the keyboard. Not started.
+-    fun close(durationMs: Long): Animator {
++    override fun close(durationMs: Long): Animator {
+         running?.cancel()
+         // Only an open card is ever lifted.
+         if (progress >= 1f) restY = card.translationY
+diff --git a/app/src/main/java/com/supernova/launcher/ui/settings/EnumLabels.kt b/app/src/main/java/com/supernova/launcher/ui/settings/EnumLabels.kt
+index 0008748..76d845e 100644
+--- a/app/src/main/java/com/supernova/launcher/ui/settings/EnumLabels.kt
++++ b/app/src/main/java/com/supernova/launcher/ui/settings/EnumLabels.kt
+@@ -16,6 +16,7 @@ import com.supernova.launcher.ui.DrawerTabBar
+ import com.supernova.launcher.ui.FolderMode
+ import com.supernova.launcher.ui.FolderPreviewStyle
+ import com.supernova.launcher.ui.FolderScroll
++import com.supernova.launcher.ui.FolderTransition
+ import com.supernova.launcher.ui.DrawerStyle
+ import com.supernova.launcher.ui.HomeOrientation
+ import com.supernova.launcher.ui.IndicatorStyle
+@@ -226,6 +227,13 @@ object EnumLabels {
+         FolderMode.IMMERSIVE -> R.string.folder_mode_immersive
+     }
+ 
++    @StringRes
++    fun of(transition: FolderTransition): Int = when (transition) {
++        FolderTransition.CLASSIC -> R.string.folder_transition_classic
++        FolderTransition.BLOOM -> R.string.folder_transition_bloom
++        FolderTransition.ZOOM -> R.string.folder_transition_zoom
++    }
++
+     @StringRes
+     fun of(scroll: FolderScroll): Int = when (scroll) {
+         FolderScroll.VERTICAL -> R.string.folder_scroll_vertical
+diff --git a/app/src/main/java/com/supernova/launcher/ui/settings/SettingsCatalogue.kt b/app/src/main/java/com/supernova/launcher/ui/settings/SettingsCatalogue.kt
+index 023560f..ce0c902 100644
+--- a/app/src/main/java/com/supernova/launcher/ui/settings/SettingsCatalogue.kt
++++ b/app/src/main/java/com/supernova/launcher/ui/settings/SettingsCatalogue.kt
+@@ -32,6 +32,7 @@ import com.supernova.launcher.ui.DrawerTabContent
+ import com.supernova.launcher.ui.DrawerTabStyle
+ import com.supernova.launcher.ui.FolderMode
+ import com.supernova.launcher.ui.FolderScroll
++import com.supernova.launcher.ui.FolderTransition
+ import com.supernova.launcher.ui.DesktopSearchBarConfig
+ import com.supernova.launcher.ui.DrawerBarPlacement
+ import com.supernova.launcher.ui.DrawerSearchBarConfig
+@@ -503,6 +504,11 @@ object SettingsCatalogue {
+                     { it.launchAnimation }, { EnumLabels.of(it) }
+                 ) { viewModel.set(Pref.launchAnimation, it) }.waitsOn(R.string.disable_animations, noAnimations)
+                     .blockedWhen(phoneAnimationsOff),
++                rows.choice(
++                    R.string.folder_transition, FolderTransition.entries,
++                    { it.folderTransition }, { EnumLabels.of(it) }
++                ) { viewModel.set(Pref.folderTransition, it) }.waitsOn(R.string.disable_animations, noAnimations)
++                    .blockedWhen(phoneAnimationsOff),
+                 SettingItem.Header(R.string.group_system),
+                 // Notification bar / system chrome group (Part E).
+                 SettingItem.Toggle(
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index e77a3f2..5c819af 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -1045,6 +1045,14 @@
+ 
+     <!-- Phase 6: launch animation -->
+     <string name="launch_animation">App animation</string>
++    <!-- How a folder opens. Classic: the folder's card grows out of its icon.
++         Bloom: the home screen fades away and the folder's apps come out of
++         its icon onto the bare wallpaper. Zoom: as Bloom, with the home screen
++         also zooming in toward the folder. -->
++    <string name="folder_transition">Folder animation</string>
++    <string name="folder_transition_classic">Classic</string>
++    <string name="folder_transition_bloom">Bloom</string>
++    <string name="folder_transition_zoom">Zoom</string>
+     <string name="anim_system">System default</string>
+     <!-- How an opening app appears, named for what it looks like. -->
+     <string name="anim_adaptive_icon">Adaptive icon</string>
+diff --git a/app/src/test/java/com/supernova/launcher/data/BackupRoundTripTest.kt b/app/src/test/java/com/supernova/launcher/data/BackupRoundTripTest.kt
+index b4188a3..97c960d 100644
+--- a/app/src/test/java/com/supernova/launcher/data/BackupRoundTripTest.kt
++++ b/app/src/test/java/com/supernova/launcher/data/BackupRoundTripTest.kt
+@@ -6,6 +6,7 @@ import com.supernova.launcher.ui.AnimationSpeed
+ import com.supernova.launcher.ui.DrawerSort
+ import com.supernova.launcher.ui.DrawerTabBar
+ import com.supernova.launcher.ui.FolderMode
++import com.supernova.launcher.ui.FolderTransition
+ import com.supernova.launcher.ui.FolderScroll
+ import com.supernova.launcher.ui.LabelFont
+ import com.supernova.launcher.ui.LaunchAnimation
+@@ -77,6 +78,7 @@ class BackupRoundTripTest {
+         smartFolders = true,
+         smartFoldersDismissed = setOf("Games"),
+         folderMode = FolderMode.IMMERSIVE,
++        folderTransition = FolderTransition.ZOOM,
+         folderScroll = FolderScroll.HORIZONTAL,
+         folderIconShape = "CIRCLE",
+         folderIconOutline = true,

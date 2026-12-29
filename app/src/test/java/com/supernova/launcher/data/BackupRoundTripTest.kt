@@ -6,6 +6,7 @@ import com.supernova.launcher.ui.AnimationSpeed
 import com.supernova.launcher.ui.DrawerSort
 import com.supernova.launcher.ui.DrawerTabBar
 import com.supernova.launcher.ui.FolderMode
+import com.supernova.launcher.ui.FolderTransition
 import com.supernova.launcher.ui.FolderScroll
 import com.supernova.launcher.ui.LabelFont
 import com.supernova.launcher.ui.LaunchAnimation
@@ -77,6 +78,7 @@ class BackupRoundTripTest {
         smartFolders = true,
         smartFoldersDismissed = setOf("Games"),
         folderMode = FolderMode.IMMERSIVE,
+        folderTransition = FolderTransition.ZOOM,
         folderScroll = FolderScroll.HORIZONTAL,
         folderIconShape = "CIRCLE",
         folderIconOutline = true,

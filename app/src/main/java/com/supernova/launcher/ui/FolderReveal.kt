@@ -12,6 +12,25 @@ import androidx.core.view.children
 import com.supernova.launcher.R
 import kotlin.math.min
 
+// What FolderPopup needs of the motion that opens and closes a folder: the
+// classic card out of its icon (FolderReveal), or the card-less bloom
+// (FolderBloom).
+interface FolderMotion {
+    // The folder moves on its own until it is open.
+    val isRunning: Boolean
+
+    // After each frame's move, in the same frame.
+    var onFrame: (() -> Unit)?
+
+    // In the icon, for the frames before open().
+    fun prepare()
+
+    fun open(durationMs: Long, onOpen: () -> Unit)
+
+    // Back into the icon, from wherever the folder is. Not started.
+    fun close(durationMs: Long): Animator
+}
+
 // A folder's card coming out of its icon, and going back into it.
 //
 // It starts as a round tile over the icon, at the icon's size, and opens out
@@ -21,7 +40,7 @@ import kotlin.math.min
 //
 // card: laid out, and where it rests. cornerPx: its own corners, the
 // smallest of them, so the outline never cuts into what it ends as.
-class FolderReveal(private val card: ViewGroup, anchor: View, private val cornerPx: Float) {
+class FolderReveal(private val card: ViewGroup, anchor: View, private val cornerPx: Float) : FolderMotion {
 
     private val restX = card.translationX
     private var restY = card.translationY
@@ -36,11 +55,11 @@ class FolderReveal(private val card: ViewGroup, anchor: View, private val corner
     private var running: ValueAnimator? = null
 
     // The card moves on its own until it is open.
-    val isRunning: Boolean get() = running != null
+    override val isRunning: Boolean get() = running != null
 
     // After each frame's move, in the same frame: the folder's blur follows
     // the card with it.
-    var onFrame: (() -> Unit)? = null
+    override var onFrame: (() -> Unit)? = null
 
     init {
         // The icon alone, not its label or the rest of its cell. A folder
@@ -77,13 +96,13 @@ class FolderReveal(private val card: ViewGroup, anchor: View, private val corner
     }
 
     // In the icon, for the frames before open().
-    fun prepare() {
+    override fun prepare() {
         card.outlineProvider = outline
         card.clipToOutline = true
         apply(0f)
     }
 
-    fun open(durationMs: Long, onOpen: () -> Unit) {
+    override fun open(durationMs: Long, onOpen: () -> Unit) {
         run(1f, durationMs, SPRING) {
             // The card's own background shapes it again, as it resizes.
             card.outlineProvider = ViewOutlineProvider.BACKGROUND
@@ -94,7 +113,7 @@ class FolderReveal(private val card: ViewGroup, anchor: View, private val corner
 
     // Back into the icon, from wherever the card is: still opening, or
     // lifted clear of the keyboard. Not started.
-    fun close(durationMs: Long): Animator {
+    override fun close(durationMs: Long): Animator {
         running?.cancel()
         // Only an open card is ever lifted.
         if (progress >= 1f) restY = card.translationY

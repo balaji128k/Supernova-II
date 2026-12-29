@@ -1,0 +1,37 @@
+name: Build debug APK
+
+# Builds an installable APK of this branch. Run it from the Actions tab
+# (Run workflow), or it runs on every push except to dev.
+on:
+  workflow_dispatch:
+  push:
+    branches-ignore: [dev]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: gradle
+      - name: Install Android build platform
+        run: |
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-37.0"
+      - name: Build the debug APK
+        run: ./gradlew :app:assembleOfflineDebug --no-daemon
+      - name: Upload the APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: supernova-folder-animation-apk
+          path: app/build/outputs/apk/offline/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14
