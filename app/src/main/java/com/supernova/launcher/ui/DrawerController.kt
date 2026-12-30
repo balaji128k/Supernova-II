@@ -1422,7 +1422,7 @@ class DrawerController(
             behavior.state != BottomSheetBehavior.STATE_HIDDEN
 
     // forSearch: opened to type in (the home bar), keyboard setting or not.
-    fun open(forSearch: Boolean = false) {
+    fun open(forSearch: Boolean = false, allowKeyboard: Boolean = true) {
         val prefs = viewModel.state.value.prefs
         prepareContent(prefs)
         if (isPulling) return
@@ -1435,7 +1435,7 @@ class DrawerController(
                 DrawerTransition.SLIDE_UP -> slideIn(prefs, forSearch)
                 DrawerTransition.ZOOM, DrawerTransition.FADE -> {
                     revealInPlace(prefs)
-                    if (wantsKeyboard(prefs, forSearch)) showKeyboard()
+                    if (allowKeyboard && wantsKeyboard(prefs, forSearch)) showKeyboard()
                 }
             }
         }

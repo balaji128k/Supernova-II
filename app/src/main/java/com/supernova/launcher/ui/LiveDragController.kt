@@ -111,6 +111,10 @@ class LiveDragController(
         val workspaceAdapter: WorkspacePagerAdapter
         val activeResizeFrame: WidgetResizeFrame?
         val drawerExpanded: Boolean
+        // A home folder carried to the App drawer zone: the drawer comes up
+        // under the drag, and a drop on it asks where the folder goes.
+        fun openDrawerForDrop()
+        fun promptMoveToDrawer(itemId: String)
 
         // The press that may become a menu or a drag has landed; the item
         // menus open at that finger.
@@ -326,8 +330,23 @@ class LiveDragController(
     private val dropZoneActions = linkedMapOf<View, (DragPayload) -> Unit>()
     private val hitLocation = IntArray(2)
 
+    // The carried folder, when it can go to the drawer.
+    private var dragDrawerFolder: String? = null
+    private val openDrawerForDrop = Runnable {
+        val over = (dragTarget as? DragTarget.Zone)?.view
+        if (over === binding.dropDrawer && activeDragPayload != null) host.openDrawerForDrop()
+    }
+
+    private fun drawerFolder(payload: DragPayload?): String? {
+        val id = (payload as? DragPayload.ExistingItem)?.itemId ?: return null
+        if (desktopLocked || itemById(id)?.itemType != ItemType.FOLDER) return null
+        val movable = com.supernova.launcher.data.FolderToDrawer.movable(viewModel.folderLeaves(id))
+        return id.takeIf { movable.isNotEmpty() }
+    }
+
     private sealed interface DragTarget {
         data object None : DragTarget
+        data object Drawer : DragTarget
         data class Zone(val view: View) : DragTarget
         data class Dock(val slot: View, val rank: Int) : DragTarget
         data class Workspace(val canvas: ViewGroup, val page: Int) : DragTarget
@@ -998,7 +1017,7 @@ class LiveDragController(
         }
         if (target is DragTarget.Workspace) hoverWorkspace(target, rawX, rawY)
         showDockMerge(if (target is DragTarget.Dock && dockMerge(target)) target.slot else null)
-        trackEdgeFlip(rawX, rawY)
+        if (target == DragTarget.Drawer) cancelEdgeFlip() else trackEdgeFlip(rawX, rawY)
     }
 
     // A dock icon the picture's centre sits in the middle of: a drop there
@@ -1044,6 +1063,7 @@ class LiveDragController(
                 if (zone.isVisible && zone.screenRect().contains(x, y)) return DragTarget.Zone(zone)
             }
         }
+        if (dragDrawerFolder != null && host.drawerExpanded) return DragTarget.Drawer
         val dockable = activeDragPayload?.let(::dockable) != false
         if (dockable) dockHit(x, y)?.let { return it }
         binding.workspacePager.currentWorkspaceCanvas()?.let { canvas ->
@@ -1149,12 +1169,20 @@ class LiveDragController(
     }
 
     private fun enterDragTarget(target: DragTarget) {
-        if (target is DragTarget.Zone) target.view.setBackgroundColor(DROP_ZONE_HIGHLIGHT)
+        if (target is DragTarget.Zone) {
+            target.view.setBackgroundColor(DROP_ZONE_HIGHLIGHT)
+            if (target.view === binding.dropDrawer && !host.drawerExpanded) {
+                binding.root.postDelayed(openDrawerForDrop, OPEN_DRAWER_HOLD_MS)
+            }
+        }
     }
 
     private fun leaveDragTarget(target: DragTarget) {
         when (target) {
-            is DragTarget.Zone -> target.view.setBackgroundColor(0)
+            is DragTarget.Zone -> {
+                target.view.setBackgroundColor(0)
+                binding.root.removeCallbacks(openDrawerForDrop)
+            }
             is DragTarget.Workspace -> {
                 drops.cancelReorderPreview(animate = true)
                 dragGrid.hide(animate = true)
@@ -1353,6 +1381,14 @@ class LiveDragController(
                         return
                     }
                 }
+            }
+            DragTarget.Drawer -> dragDrawerFolder?.let { id ->
+                drops.cancelReorderPreview(animate = false)
+                dropHaptic(landed = true)
+                // The folder stays where it was until the dialog says so.
+                dragLayer.consume(rawX, rawY, settleMs) { finishDrag(accepted = false) }
+                host.promptMoveToDrawer(id)
+                return
             }
             DragTarget.None -> Unit
         }
@@ -1681,6 +1717,8 @@ class LiveDragController(
     private fun onDragEnded(accepted: Boolean, flewBack: Boolean) {
         val source = currentDragSource(activeDragPayload)
         activeDragPayload = null
+        dragDrawerFolder = null
+        binding.root.removeCallbacks(openDrawerForDrop)
         dragPointerId = -1
         flipPointerId = -1
         // A page asked for during the drag no longer has a drag to carry.
@@ -1731,6 +1769,7 @@ class LiveDragController(
     // once a drag is live; the drag layer hit-tests its zones while it shows.
 
     private fun setupDropTargets() {
+        dropZoneActions[binding.dropDrawer] = { _ -> dragDrawerFolder?.let(host::promptMoveToDrawer) }
         dropZoneActions[binding.dropRemove] = { payload ->
             if (payload is DragPayload.ExistingItem && !desktopLocked) {
                 itemById(payload.itemId)?.let(host::removeItemWithUndo)
@@ -1768,8 +1807,13 @@ class LiveDragController(
 
     private fun showDropTargetBar() {
         val prefs = viewModel.state.value.prefs
-        if (!prefs.dropTargets) return
         val payload = activeDragPayload ?: return
+        dragDrawerFolder = drawerFolder(payload)
+        // The App drawer zone shows for a folder whatever the setting says:
+        // it is the only way there.
+        if (!prefs.dropTargets && dragDrawerFolder == null) return
+        binding.dropRemove.visibility = if (prefs.dropTargets) View.VISIBLE else View.GONE
+        binding.dropDrawer.visibility = if (dragDrawerFolder != null) View.VISIBLE else View.GONE
         val app = dragPayloadApp(payload)
         // What isn't on the home screen yet has nothing to remove: the same
         // zone drops it, and nothing comes of the drag.
@@ -1809,6 +1853,8 @@ class LiveDragController(
     }
 
     companion object {
+        // How long a folder rests on the App drawer zone before it opens.
+        private const val OPEN_DRAWER_HOLD_MS = 350L
         // Drag wiggle: a couple of degrees is enough to read as motion without
         // making the grid look broken.
         private const val WIGGLE_DEGREES = 2.5f

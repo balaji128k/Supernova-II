@@ -16,7 +16,10 @@ import com.supernova.launcher.R
 internal class FolderBackdrop private constructor(
     // Each view the folder hides, with the alpha it rests at.
     private val resting: Map<View, Float>,
-    private val zoom: Boolean,
+    // What the home screen is scaled to by the end, and by how far along
+    // it has faded out.
+    private val scaleTo: Float,
+    private val goneAt: Float,
     // How far gone the home screen already was when this one took over.
     private var floor: Float
 ) {
@@ -31,8 +34,8 @@ internal class FolderBackdrop private constructor(
         if (progress >= 1f) floor = 0f
         val p = maxOf(progress, floor).coerceIn(0f, 1f)
         drawn = p
-        val alpha = 1f - (p / GONE_AT).coerceAtMost(1f)
-        val scale = if (zoom) 1f + (ZOOM_TO - 1f) * p else 1f
+        val alpha = 1f - (p / goneAt).coerceAtMost(1f)
+        val scale = 1f + (scaleTo - 1f) * p
         for ((view, base) in resting) {
             view.alpha = base * alpha
             view.scaleX = scale
@@ -55,13 +58,6 @@ internal class FolderBackdrop private constructor(
     }
 
     companion object {
-        // The eased progress by which the home screen has faded out: it is
-        // gone a little before the apps have settled, as in the reference.
-        private const val GONE_AT = 0.8f
-
-        // How far ZOOM draws the home screen up toward you by the end.
-        private const val ZOOM_TO = 2.2f
-
         private val HOME_VIEWS = listOf(
             R.id.workspacePager, R.id.dockBar, R.id.pageIndicator,
             R.id.dockSwipeIndicator, R.id.desktopSearchBar, R.id.desktopSearchWidget
@@ -72,7 +68,7 @@ internal class FolderBackdrop private constructor(
         // The backdrop for a folder opened from `anchor`, or null where the
         // folder isn't on the home screen or the dock (the drawer's, a search
         // result's): those open as the classic card, over what is under them.
-        fun of(anchor: View, zoom: Boolean): FolderBackdrop? {
+        fun of(anchor: View, zoom: Boolean, tuning: FolderTuning): FolderBackdrop? {
             val root = anchor.rootView
             val views = HOME_VIEWS.mapNotNull { root.findViewById<View>(it) }
             val pager = root.findViewById<View>(R.id.workspacePager)
@@ -83,15 +79,18 @@ internal class FolderBackdrop private constructor(
             val before = current?.takeIf { it.live && it.resting.keys == views.toSet() }
             if (before == null) current?.live = false
             val resting = before?.resting ?: views.associateWith { it.alpha }
-            if (zoom && before == null) pivotOn(anchor, views)
+            // ZOOM draws in about the folder's icon; BLOOM draws back about
+            // the middle of the screen.
+            if (before == null) pivotOn(if (zoom) anchor else null, root, views)
             before?.live = false
-            return FolderBackdrop(resting, zoom, floor = before?.drawn ?: 0f).also { current = it }
+            val scaleTo = (if (zoom) tuning.zoomHomePct else tuning.bloomHomePct) / 100f
+            return FolderBackdrop(resting, scaleTo, tuning.homeFadePct / 100f, floor = before?.drawn ?: 0f)
+                .also { current = it }
         }
 
-        // The zoom is about the folder's icon: every view scales about that
-        // one point on the screen.
-        private fun pivotOn(anchor: View, views: List<View>) {
-            val icon: View = anchor.findViewById(R.id.icon) ?: anchor.findViewById(R.id.appIcon) ?: anchor
+        // Every view scales about one point on the screen.
+        private fun pivotOn(anchor: View?, root: View, views: List<View>) {
+            val icon: View = anchor?.let { it.findViewById<View>(R.id.icon) ?: it.findViewById<View>(R.id.appIcon) ?: it } ?: root
             val iconAt = IntArray(2).also(icon::getLocationOnScreen)
             val x = iconAt[0] + icon.width / 2f
             val y = iconAt[1] + icon.height / 2f

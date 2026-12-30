@@ -1349,4 +1349,6 @@
     <string name="search_chip_add">Add provider</string>
     <string name="search_chip_edit">Edit %1$s</string>
     <string name="search_chip_invalid" formatted="false">Enter an HTTPS URL with %s where the search goes</string>
+    <string name="drop_to_drawer">App drawer</string>
+    <string name="developer_options">Developer options</string>
 </resources>

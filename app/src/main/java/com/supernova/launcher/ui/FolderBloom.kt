@@ -6,7 +6,6 @@ import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
 import android.view.View
 import android.view.ViewGroup
-import android.view.animation.DecelerateInterpolator
 import com.supernova.launcher.R
 
 // A folder with no card, coming out of its icon and going back into it
@@ -24,7 +23,8 @@ internal class FolderBloom(
     anchor: View,
     private val grid: View,
     private val title: View,
-    private val backdrop: FolderBackdrop
+    private val backdrop: FolderBackdrop,
+    private val tuning: FolderTuning
 ) : FolderMotion {
 
     private val restX = card.translationX
@@ -58,7 +58,7 @@ internal class FolderBloom(
     override fun prepare() = apply(0f)
 
     override fun open(durationMs: Long, onOpen: () -> Unit) {
-        run(1f, durationMs, OPEN, onOpen).start()
+        run(1f, durationMs, FolderTuning.curve(tuning.openCurve), onOpen).start()
     }
 
     // Back into the icon, from wherever the folder is: still opening, or
@@ -68,7 +68,7 @@ internal class FolderBloom(
         running?.cancel()
         // Only an open folder is ever lifted.
         if (progress >= 1f) restY = card.translationY
-        return run(0f, durationMs, CLOSE) { backdrop.restore() }
+        return run(0f, durationMs, FolderTuning.curve(tuning.closeCurve)) { backdrop.restore() }
     }
 
     private fun run(to: Float, durationMs: Long, curve: TimeInterpolator, onEnd: () -> Unit): ValueAnimator =
@@ -93,7 +93,7 @@ internal class FolderBloom(
 
     private fun apply(value: Float) {
         progress = value
-        val scale = mix(START_SCALE, 1f, value)
+        val scale = mix(tuning.appStartPct / 100f, 1f, value)
         card.pivotX = card.width / 2f
         card.pivotY = card.height / 2f
         card.scaleX = scale
@@ -109,14 +109,6 @@ internal class FolderBloom(
     }
 
     companion object {
-        // The reference's folder is up in about a third of a second, the
-        // home screen already gone; it goes back in a little under that.
-        const val OPEN_MS = 300L
-        const val CLOSE_MS = 220L
-
-        // The apps' size in the icon, against their size open.
-        private const val START_SCALE = 0.3f
-
         // The parts of the way over which the apps, and then the name, come
         // in or go out.
         private const val GRID_FROM = 0f
@@ -127,11 +119,5 @@ internal class FolderBloom(
         private fun mix(from: Float, to: Float, at: Float) = from + (to - from) * at
 
         private fun ramp(value: Float, from: Float, to: Float) = ((value - from) / (to - from)).coerceIn(0f, 1f)
-
-        // Away at once and easing into place, with nothing past the end.
-        private val OPEN = Motion.OUT
-
-        // Away at once, without being over in the first few frames.
-        private val CLOSE = DecelerateInterpolator()
     }
 }

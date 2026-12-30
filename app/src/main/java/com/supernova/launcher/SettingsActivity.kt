@@ -762,6 +762,7 @@ class SettingsActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
+        com.supernova.launcher.ui.LayoutOutlines.sync(window.decorView)
         // The default-home row depends on role state that can change while
         // the activity is backgrounded.
         render()

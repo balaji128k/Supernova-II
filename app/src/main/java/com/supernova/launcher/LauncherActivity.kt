@@ -1252,6 +1252,7 @@ class LauncherActivity :
 
     override fun onResume() {
         super.onResume()
+        if (::binding.isInitialized) com.supernova.launcher.ui.LayoutOutlines.sync(binding.root)
         // An instant page change while stopped can leave the new page
         // transformed as an invisible neighbour. Wait for the new layout.
         if (::binding.isInitialized && ::workspaceAdapter.isInitialized) {
@@ -4306,7 +4307,6 @@ class LauncherActivity :
                     }
                     addIconSizeRow(menu, item)
                 }
-                addMoveToDrawerRow(menu, item)
                 // Folder Edit: name, icon, Swipe to open folder and the swipe
                 // actions in one sheet, as an app's Edit holds its label, icon
                 // and swipes - and like an app's, it keeps the name and icon
@@ -4584,15 +4584,6 @@ class LauncherActivity :
     // Move to drawer, in a home or dock folder's menus: offered on an
     // unlocked desktop, for a folder holding an app, in a folder inside it
     // too. `first` runs before the dialog opens (the open folder closes).
-    private fun addMoveToDrawerRow(menu: SupernovaPopupMenu, folder: LauncherItem, first: () -> Unit = {}) {
-        val movable = FolderToDrawer.movable(viewModel.folderLeaves(folder.id))
-        if (desktopLocked || movable.isEmpty()) return
-        menu.addRow(getString(R.string.move_to_drawer), R.drawable.ic_menu_export) {
-            first()
-            promptMoveFolderToDrawer(folder)
-        }
-    }
-
     // Move to drawer: a home or dock folder becomes a drawer folder, on the
     // main list or in a tab, or a tab of its own. Its apps and the folders
     // inside it go with it; what a drawer group can't hold (shortcuts,
@@ -5249,34 +5240,6 @@ class LauncherActivity :
             speed = Animations.factor(prefs),
             keepAboveScreenY = dockTopOnScreen(),
             onRename = { viewModel.renameFolder(folder.id, it) },
-            // The title row's overflow: Select apps and Sort, as the folder's
-            // long-press has them. Opened by a tap, so modal at once, and the
-            // card's touch interceptor closes it on a tap outside it.
-            onMenu = menu@{ button ->
-                memberMenu?.dismiss()
-                // Every row changes the layout, as the long-press menu's
-                // locked state has none of them.
-                if (com.supernova.launcher.ui.DesktopLock.refused(this@LauncherActivity, viewModel)) return@menu
-                val menu = newItemPopup()
-                menu.addRow(getString(R.string.select_apps), R.drawable.ic_menu_select_apps) {
-                    // The folder closes first: as a focusable window it stays
-                    // the IME target even under the dialog, so the checklist's
-                    // rename field could never summon the keyboard while it
-                    // was up.
-                    popup?.dismissForAction(animate = false)
-                    showFolderChecklist(folder, reopenAt = anchor)
-                }
-                menu.addRow(getString(R.string.sort), R.drawable.ic_menu_sort) {
-                    // The folder's window covers the activity's, so its
-                    // Undo bar shows in the folder's own window.
-                    sortFolderWithUndo(folder.id, popup?.contentView, ::applied)
-                }
-                addMoveToDrawerRow(menu, folder) { popup?.dismissForAction(animate = false) }
-                drag.activeItemPopup = menu
-                menu.show(button)
-                menu.makeModal()
-                memberMenu = menu
-            },
             onDismiss = {
                 // A shortcut being dragged out of a member's menu closes the
                 // card too, and that close is the drag's as well.
@@ -5642,6 +5605,16 @@ class LauncherActivity :
 
     override val drawerExpanded: Boolean
         get() = ::drawer.isInitialized && drawer.isExpanded
+
+    override fun openDrawerForDrop() {
+        animateWallpaperZoom(1f)
+        // No keyboard: it would cover what the folder is being dropped on.
+        drawer.open(allowKeyboard = false)
+    }
+
+    override fun promptMoveToDrawer(itemId: String) {
+        viewModel.state.value.model.items.firstOrNull { it.id == itemId }?.let(::promptMoveFolderToDrawer)
+    }
 
     // The dock's top on screen, which a folder card opened over the home
     // screen stays above: none with the dock hidden or the drawer over it.
