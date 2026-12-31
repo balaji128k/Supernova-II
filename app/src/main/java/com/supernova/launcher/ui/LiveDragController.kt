@@ -824,6 +824,8 @@ class LiveDragController(
                 content.animate().cancel()
                 content.alpha = 0f
             }
+            // A card-less folder had the home screen hidden behind it.
+            FolderBackdrop.release()
             // A home folder's card is as good as closed, and its wallpaper
             // zoom goes with it. Under a drawer folder's the drawer holds
             // the zoom, and lets it go as it closes below.

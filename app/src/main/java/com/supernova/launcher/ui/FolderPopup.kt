@@ -54,16 +54,28 @@ private class FolderWindow(private val content: View, private var announceClose:
     PopupWindow(content, ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, true) {
 
     override fun dismiss() {
+        val back = onUserClose?.takeIf { isShowing }
+        onUserClose = null
         if (announceClose && isShowing) {
             content.announceForAccessibility(content.context.getString(R.string.folder_closed))
         }
         super.dismiss()
+        back?.invoke()
     }
 
     fun dismissSilently(animate: Boolean) {
         announceClose = false
+        onUserClose = null
         dismiss(animate)
     }
+
+    // Back or a tap outside: a folder inside a folder returns to its parent.
+    var onUserClose: (() -> Unit)? = null
+}
+
+// Closed for a reason that isn't going back, such as a home press.
+internal fun PopupWindow.forgetParent() {
+    (this as? FolderWindow)?.onUserClose = null
 }
 
 // Launches, replacements and cleanup are not a manual return to the launcher.
@@ -88,6 +100,11 @@ class FolderPopup(private val context: Context) {
 
     fun show(
         anchor: View,
+        // The tile a folder inside a folder was tapped on, on screen; null
+        // opens out of the anchor's own icon.
+        origin: android.graphics.Rect? = null,
+        // Run when Back or an outside tap closes it.
+        onUserClose: (() -> Unit)? = null,
         title: String,
         members: List<LauncherItem>,
         adapter: FolderMemberAdapter,
@@ -250,7 +267,13 @@ class FolderPopup(private val context: Context) {
                 context.dp(if (showTitle) CARD_CHROME_DP else CARD_PADDING_DP)
         }
         val maxGridHeight = minOf(
-            (metrics.heightPixels * if (bare) 0.62f else if (immersive) 0.72f else 0.6f).toInt(),
+            if (bare) {
+                // Between the two limit lines, less the title row.
+                metrics.heightPixels * (tuning.bottomPct - tuning.topPct) / 100 -
+                    context.dp(BARE_TITLE_ROOM_DP + tuning.titleGapDp)
+            } else {
+                (metrics.heightPixels * if (immersive) 0.72f else 0.6f).toInt()
+            },
             roomAboveDock ?: Int.MAX_VALUE
         ).coerceAtLeast(context.dp(MIN_GRID_DP))
         // A full-screen card centres between the bars and, over the dock,
@@ -356,6 +379,7 @@ class FolderPopup(private val context: Context) {
             // window's exit transition. 0, not the -1 default, keeps the
             // system's own popup animation out of it.
             animationStyle = 0
+            this.onUserClose = onUserClose
             // Below Android 11 a resizing window is what reports the keyboard
             // at all; the card is lifted clear of it below either way. From
             // 11 the keyboard arrives as an inset, so the window keeps its
@@ -380,6 +404,8 @@ class FolderPopup(private val context: Context) {
         // The root always fills the window so the card can expand from the
         // icon underneath it; WINDOW mode just keeps the scrim transparent.
         if (immersive && !bare) binding.folderScrim.setBackgroundColor(IMMERSIVE_SCRIM)
+        backdrop?.scrim = binding.folderScrim
+        val solid = bare && transition == FolderTransition.ZOOM
         binding.folderCard.layoutParams = FrameLayout.LayoutParams(
             if (immersive) ViewGroup.LayoutParams.MATCH_PARENT else ViewGroup.LayoutParams.WRAP_CONTENT,
             ViewGroup.LayoutParams.WRAP_CONTENT,
@@ -427,8 +453,13 @@ class FolderPopup(private val context: Context) {
                 startDelay = (closeMs * FADE_AFTER).toLong()
                 duration = closeMs - startDelay
             }
+            val motion = reveal
             return AnimatorSet().apply {
-                reveal?.let { playTogether(it.close(closeMs), fade) } ?: play(fade)
+                when {
+                    motion == null -> play(fade)
+                    solid -> play(motion.close(closeMs))
+                    else -> playTogether(motion.close(closeMs), fade)
+                }
             }
         }
         if (animate) popup.exitTransition = PopupExit(anchor, ::collapse)
@@ -505,7 +536,10 @@ class FolderPopup(private val context: Context) {
             if (backdrop != null) {
                 // Nothing of it shows before it opens: the apps and the name
                 // are clear, and there is no card or dimming to see.
-                val bloom = FolderBloom(binding.folderCard, anchor, binding.folderGrid, titleRow, backdrop, tuning)
+                val bloom = FolderBloom(
+                    binding.folderCard, origin ?: iconRect(anchor), binding.folderGrid, titleRow,
+                    backdrop, tuning, solid
+                )
                 reveal = bloom
                 bloom.prepare()
                 binding.root.alpha = 1f
@@ -568,17 +602,20 @@ class FolderPopup(private val context: Context) {
                 restingY = top.toFloat()
                 card.translationY = restingY
             } else if (bare) {
-                // Toward the folder's own height on the screen, inside
-                // the room between the bars.
-                val anchorAt = IntArray(2).also(anchor::getLocationOnScreen)
+                val from = origin ?: iconRect(anchor)
                 val rootAt = IntArray(2).also(binding.root::getLocationOnScreen)
-                val iconY = anchorAt[1] - rootAt[1] + anchor.height / 2f
-                val middle = binding.root.height / 2f
+                val iconY = from.exactCenterY() - rootAt[1]
+                val height = binding.root.height
+                val middle = height / 2f
                 val wanted = middle + (iconY - middle) * tuning.followPct / 100f
-                val lowest = binding.root.height - binding.root.paddingBottom - card.bottom
-                val highest = binding.root.paddingTop - card.top
-                restingY = (wanted - (card.top + card.height / 2f))
-                    .coerceIn(minOf(highest, 0).toFloat(), maxOf(lowest, 0).toFloat())
+                // The title never above the top line, the apps never below
+                // the bottom one; a folder too tall for both starts at the
+                // top one and scrolls.
+                val top = maxOf(binding.root.paddingTop, height * tuning.topPct / 100)
+                val bottom = minOf(height - binding.root.paddingBottom, height * tuning.bottomPct / 100)
+                val highest = (top - card.top).toFloat()
+                val lowest = maxOf(highest, (bottom - card.bottom).toFloat())
+                restingY = (wanted - (card.top + card.height / 2f)).coerceIn(highest, lowest)
                 card.translationY = restingY
                 alignBareTitle(binding.folderFooter.folderTitle, binding.folderGrid)
             }
@@ -652,6 +689,15 @@ class FolderPopup(private val context: Context) {
         name.setPaddingRelative(0, 0, 0, 0)
         name.setTextSize(android.util.TypedValue.COMPLEX_UNIT_SP, tuning.titleSp.toFloat())
         name.typeface = android.graphics.Typeface.create("sans-serif-light", android.graphics.Typeface.NORMAL)
+    }
+
+    // The icon alone of what a folder opens from, on screen.
+    private fun iconRect(anchor: View): android.graphics.Rect {
+        val icon: View = anchor.findViewById<View>(com.supernova.launcher.R.id.icon)
+            ?: anchor.findViewById<View>(com.supernova.launcher.R.id.appIcon)
+            ?: anchor
+        val at = IntArray(2).also(icon::getLocationOnScreen)
+        return android.graphics.Rect(at[0], at[1], at[0] + icon.width, at[1] + icon.height)
     }
 
     // The name starts where the first app's icon does.
@@ -892,6 +938,7 @@ class FolderPopup(private val context: Context) {
         // The card-less folder's name: its size, the gap over it, and the
         // card's margin (the same 24dp the full-screen card keeps).
         private const val BARE_COLUMNS = 3
+        private const val BARE_TITLE_ROOM_DP = 56
         private const val BARE_MARGIN_DP = 24
 
         // Room left between the card's title row and the keyboard's top.

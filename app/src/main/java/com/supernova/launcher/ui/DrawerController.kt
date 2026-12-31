@@ -270,6 +270,20 @@ class DrawerController(
     // focus, and the keyboard, too.
     private var searchAtBottom = false
     private var keyboardHeight = 0
+
+    // While a drag closes the drawer with the keyboard up: how high the
+    // keyboard was (0 = no such drag) and where the sheet started. The tabs
+    // and a bottom search field stay on top of the keyboard meanwhile.
+    private var dragKeyboard = 0
+    private var dragSheetTop = 0f
+
+    private fun dragKeyboardInset(): Int {
+        val sheet = binding.drawerSheet
+        val moved = (sheet.top + sheet.translationY - dragSheetTop).coerceAtLeast(0f).toInt()
+        val keyboard = swipeKeyboard?.height ?: dragKeyboard
+        val most = sheet.height - context.dp(SEARCH_ROW_HEIGHT_DP) * 3
+        return (keyboard + moved).coerceAtMost(maxOf(most, 0))
+    }
     private var searchRowLifted = false
 
     private var tabSwipe: TabSwipeDrag? = null
@@ -934,7 +948,11 @@ class DrawerController(
 
     private fun applyInsetPadding() {
         val rowBelowList = searchAtBottom && !searchRowLifted
-        val keyboardInset = if (rowBelowList) keyboardHeight else 0
+        val keyboardInset = when {
+            !rowBelowList -> 0
+            dragKeyboard > 0 -> dragKeyboardInset()
+            else -> keyboardHeight
+        }
         // A row resting at the bottom takes the navigation bar's inset itself,
         // unless the keyboard, which covers that bar, is under it.
         val rowOnNavBar = rowBelowList && keyboardInset == 0
@@ -1178,7 +1196,7 @@ class DrawerController(
                 keyboardChecksLeft = 0
                 binding.drawerSearch.removeCallbacks(keyboardCheck)
             }
-            if (ime != keyboardHeight) {
+            if (dragKeyboard == 0 && ime != keyboardHeight) {
                 keyboardHeight = ime
                 applyInsetPadding()
             }
@@ -1608,7 +1626,12 @@ class DrawerController(
 
     private fun beginKeyboardDismissal() {
         if (swipeKeyboard != null || !binding.drawerSearch.hasFocus()) return
-        if (imeVisible && transition == DrawerTransition.SLIDE_UP) startSwipeKeyboard(opening = false)
+        if (imeVisible && transition == DrawerTransition.SLIDE_UP) {
+            dragSheetTop = binding.drawerSheet.top + binding.drawerSheet.translationY
+            dragKeyboard = keyboardHeight
+            startSwipeKeyboard(opening = false)
+            if (swipeKeyboard == null) dragKeyboard = 0
+        }
         if (swipeKeyboard == null) {
             imeSuspended = imeVisible || Build.VERSION.SDK_INT < Build.VERSION_CODES.R
             hideKeyboard()
@@ -1744,7 +1767,8 @@ class DrawerController(
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) swipeKeyboard?.move(p)
         val home = dockSearchBar()
         if (translate) binding.drawerSheet.translationY = (1f - p) * slideTravel(home)
-        morphSearchBar(if (p < 1f) home else null, p)
+        morphSearchBar(if (p < 1f && dragKeyboard == 0) home else null, p)
+        if (dragKeyboard > 0) applyInsetPadding()
         if (content) applyContentAlpha(DrawerOpenCurve.contentAlpha(p))
         applyHome(p)
     }
@@ -2147,6 +2171,11 @@ class DrawerController(
         val animation = swipeKeyboard ?: return
         swipeKeyboard = null
         val show = open && binding.drawerSearch.hasFocus()
+        if (dragKeyboard > 0) {
+            keyboardHeight = if (show) dragKeyboard else 0
+            dragKeyboard = 0
+            applyInsetPadding()
+        }
         if (!animation.finish(show) && show) showKeyboard()
     }
 
@@ -2185,6 +2214,7 @@ class DrawerController(
             ?.hideSoftInputFromWindow(binding.drawerSearch.windowToken, 0)
         imeVisible = false
         keyboardHeight = 0
+        dragKeyboard = 0
         applyInsetPadding()
         liftSearchRow()
     }

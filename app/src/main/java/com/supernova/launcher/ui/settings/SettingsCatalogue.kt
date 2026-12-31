@@ -509,7 +509,6 @@ object SettingsCatalogue {
                     { it.folderTransition }, { EnumLabels.of(it) }
                 ) { viewModel.set(Pref.folderTransition, it) }.waitsOn(R.string.disable_animations, noAnimations)
                     .blockedWhen(phoneAnimationsOff),
-                SettingItem.Row(R.string.developer_options, onClick = { com.supernova.launcher.ui.DevOptions.show(context) }),
                 SettingItem.Header(R.string.group_system),
                 // Notification bar / system chrome group (Part E).
                 SettingItem.Toggle(

@@ -24,6 +24,9 @@ internal data class FolderTuning(
     val rowGapDp: Int = 12,
     val gridWidthPct: Int = 78,
     val followPct: Int = 65,
+    val topPct: Int = 12,
+    val bottomPct: Int = 80,
+    val surround: Int = SURROUND_HIDDEN,
     val outlines: Boolean = false
 ) {
     fun save(context: Context) {
@@ -35,6 +38,7 @@ internal data class FolderTuning(
             .putInt("titleSp", titleSp).putInt("titleGapDp", titleGapDp)
             .putInt("rowGapDp", rowGapDp).putInt("gridWidthPct", gridWidthPct)
             .putInt("followPct", followPct).putBoolean("outlines", outlines)
+            .putInt("topPct", topPct).putInt("bottomPct", bottomPct).putInt("surround", surround)
             .apply()
     }
 
@@ -43,6 +47,12 @@ internal data class FolderTuning(
         " close=" + CURVE_NAMES.getOrElse(closeCurve) { "?" }
 
     companion object {
+        const val SURROUND_VISIBLE = 0
+        const val SURROUND_FADED = 1
+        const val SURROUND_DARKENED = 2
+        const val SURROUND_HIDDEN = 3
+        val SURROUND_NAMES = listOf("Fully visible", "Faded", "Darkened background", "Hidden")
+
         val CURVE_NAMES = listOf(
             "Smooth (launcher)", "Decelerate", "Strong decelerate",
             "Ease in-out", "Emphasized", "Overshoot", "Linear"
@@ -71,7 +81,9 @@ internal data class FolderTuning(
                 p.getInt("zoomHomePct", d.zoomHomePct), p.getInt("homeFadePct", d.homeFadePct),
                 p.getInt("titleSp", d.titleSp), p.getInt("titleGapDp", d.titleGapDp),
                 p.getInt("rowGapDp", d.rowGapDp), p.getInt("gridWidthPct", d.gridWidthPct),
-                p.getInt("followPct", d.followPct), p.getBoolean("outlines", d.outlines)
+                p.getInt("followPct", d.followPct), p.getInt("topPct", d.topPct),
+                p.getInt("bottomPct", d.bottomPct), p.getInt("surround", d.surround),
+                p.getBoolean("outlines", d.outlines)
             )
         }
     }

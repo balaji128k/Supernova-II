@@ -66,12 +66,10 @@ internal object DevOptions {
             })
         }
 
-        fun curve(name: String, value: Int, set: (Int) -> Unit) {
+        fun choice(name: String, names: List<String>, value: Int, set: (Int) -> Unit) {
             label(name)
             list.addView(Spinner(context).apply {
-                adapter = ArrayAdapter(
-                    context, android.R.layout.simple_spinner_dropdown_item, FolderTuning.CURVE_NAMES
-                )
+                adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, names)
                 setSelection(value)
                 onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
                     override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) =
@@ -82,18 +80,36 @@ internal object DevOptions {
             })
         }
 
+        fun header(text: String) = label(text).apply {
+            textSize = 18f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setPadding(0, pad, 0, 0)
+        }
+
+        header("Home screen")
+        choice("Surrounding items behind a Zoom folder", FolderTuning.SURROUND_NAMES, tuning.surround) {
+            change(tuning.copy(surround = it))
+        }
+
+        header("Animations")
         slider("Open duration", 100, 1200, 10, tuning.openMs, " ms") { change(tuning.copy(openMs = it)) }
         slider("Close duration", 80, 1000, 10, tuning.closeMs, " ms") { change(tuning.copy(closeMs = it)) }
-        curve("Open animation curve", tuning.openCurve) { change(tuning.copy(openCurve = it)) }
-        curve("Close animation curve", tuning.closeCurve) { change(tuning.copy(closeCurve = it)) }
+        choice("Open animation curve", FolderTuning.CURVE_NAMES, tuning.openCurve) {
+            change(tuning.copy(openCurve = it))
+        }
+        choice("Close animation curve", FolderTuning.CURVE_NAMES, tuning.closeCurve) {
+            change(tuning.copy(closeCurve = it))
+        }
         slider("Apps start size", 5, 90, 5, tuning.appStartPct, "%") { change(tuning.copy(appStartPct = it)) }
         slider("Bloom: home shrinks to", 70, 100, 1, tuning.bloomHomePct, "%") {
             change(tuning.copy(bloomHomePct = it))
         }
         slider("Zoom scale", 120, 900, 10, tuning.zoomHomePct, "%") { change(tuning.copy(zoomHomePct = it)) }
-        slider("Home fully faded at", 30, 100, 5, tuning.homeFadePct, "% of open") {
+        slider("Bloom: home fully faded at", 30, 100, 5, tuning.homeFadePct, "% of open") {
             change(tuning.copy(homeFadePct = it))
         }
+
+        header("Folder")
         slider("Title size", 18, 44, 1, tuning.titleSp, " sp") { change(tuning.copy(titleSp = it)) }
         slider("Gap under title", 0, 80, 2, tuning.titleGapDp, " dp") { change(tuning.copy(titleGapDp = it)) }
         slider("Extra row spacing", 0, 48, 2, tuning.rowGapDp, " dp") { change(tuning.copy(rowGapDp = it)) }
@@ -101,6 +117,14 @@ internal object DevOptions {
             change(tuning.copy(gridWidthPct = it))
         }
         slider("Follow folder position", 0, 100, 5, tuning.followPct, "%") { change(tuning.copy(followPct = it)) }
+        slider("Highest the title goes", 4, 30, 1, tuning.topPct, "% from top") {
+            change(tuning.copy(topPct = it))
+        }
+        slider("Lowest the apps go", 55, 95, 1, tuning.bottomPct, "% from top") {
+            change(tuning.copy(bottomPct = it))
+        }
+
+        header("Debug")
         list.addView(Switch(context).apply {
             text = "Show layout outlines and view names"
             isChecked = tuning.outlines

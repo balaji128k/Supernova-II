@@ -18,6 +18,10 @@ internal class DrawerImeAnimation(private val field: View) : WindowInsetsAnimati
     private var control: WindowInsetsAnimationController? = null
     private var fraction = 0f
 
+    // The keyboard's height as last drawn here; null before control.
+    var height: Int? = null
+        private set
+
     // Let focus reach the input method before requesting control. A short
     // swipe may already have ended by the time this runs.
     private val request = Runnable {
@@ -62,6 +66,7 @@ internal class DrawerImeAnimation(private val field: View) : WindowInsetsAnimati
         val visible = (travel * fraction).roundToInt()
         val insets = Insets.of(shown.left, shown.top, shown.right, hidden + visible)
         controller.setInsetsAndAlpha(insets, 1f, fraction)
+        height = hidden + visible
     }
 
     // Control is asynchronous and may be refused. Let the caller use the

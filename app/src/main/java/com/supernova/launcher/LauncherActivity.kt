@@ -68,6 +68,7 @@ import com.supernova.launcher.ui.WidgetController
 import com.supernova.launcher.ui.clampAnchor
 import com.supernova.launcher.ui.currentWorkspaceCanvas
 import com.supernova.launcher.ui.dismissForAction
+import com.supernova.launcher.ui.forgetParent
 import com.supernova.launcher.ui.describeIcon
 import com.supernova.launcher.ui.redescribeIcon
 import com.supernova.launcher.ui.screenRect
@@ -3348,6 +3349,7 @@ class LauncherActivity :
         }
         drag.activeItemPopup = null
         activeFolderPopup?.let {
+            it.forgetParent()
             if (animateFolder) it.dismiss() else it.dismissForAction(animate = false)
             closed = true
         }
@@ -5089,7 +5091,12 @@ class LauncherActivity :
 
     // A tap in a home folder's card. A folder inside opens in the card's
     // place (#369); Back then closes it, as a drawer folder's does.
-    private fun openFolderMember(anchor: View, member: LauncherItem, closeCard: () -> Unit) {
+    private fun openFolderMember(
+        anchor: View,
+        member: LauncherItem,
+        closeCard: () -> Unit,
+        openInside: ((LauncherItem) -> Unit)? = null
+    ) {
         // A swipe-to-open folder inside works as on home: a tap opens its
         // first app, and only a folder with nothing to launch opens (#438).
         val target = if (member.itemType == ItemType.FOLDER && member.swipeToOpen) {
@@ -5097,7 +5104,9 @@ class LauncherActivity :
         } else {
             member
         }
-        if (target.itemType == ItemType.FOLDER) {
+        if (target.itemType == ItemType.FOLDER && openInside != null) {
+            openInside(target)
+        } else if (target.itemType == ItemType.FOLDER) {
             closeCard()
             showFolderPopup(anchor, target)
         } else {
@@ -5144,7 +5153,25 @@ class LauncherActivity :
     private fun onFolderTouched(folder: LauncherItem, down: Boolean) =
         folderPopup.onFolderTouched(if (down) viewModel.folderMembers(folder.id).size else 0, down)
 
-    private fun showFolderPopup(anchor: View, folder: LauncherItem) {
+    // A member's icon in an open folder card, on screen.
+    private fun folderTileRect(card: android.widget.PopupWindow?, folderId: String, memberId: String):
+        android.graphics.Rect? {
+        val grid = card?.contentView
+            ?.findViewById<androidx.recyclerview.widget.RecyclerView>(R.id.folderGrid) ?: return null
+        val index = viewModel.folderMembers(folderId).indexOfFirst { it.id == memberId }
+        val tile = grid.findViewHolderForAdapterPosition(index)?.itemView ?: return null
+        val icon: View = tile.findViewById<View>(R.id.icon) ?: tile
+        val at = IntArray(2).also(icon::getLocationOnScreen)
+        return android.graphics.Rect(at[0], at[1], at[0] + icon.width, at[1] + icon.height)
+    }
+
+    // trail: the folders this one was opened through, outermost first.
+    private fun showFolderPopup(
+        anchor: View,
+        folder: LauncherItem,
+        trail: List<LauncherItem> = emptyList(),
+        origin: android.graphics.Rect? = null
+    ) {
         var folderAdapter: FolderMemberAdapter? = null
         var popup: android.widget.PopupWindow? = null
         // Moving an app inside the card, before it is taken out past the
@@ -5172,7 +5199,13 @@ class LauncherActivity :
             showLabels = folderPrefs.folderLabels,
             labelPrefs = folderPrefs,
             iconScale = if (folderPrefs.folderMatchDesktop) folderPrefs.iconScale else folderPrefs.folderIconScale,
-            onClick = { openFolderMember(anchor, it) { popup?.dismissForAction() } },
+            onClick = { member ->
+                openFolderMember(anchor, member, { popup?.dismissForAction() }) { inside ->
+                    val from = folderTileRect(popup, folder.id, member.id)
+                    popup?.dismissForAction()
+                    showFolderPopup(anchor, inside, trail + folder, from)
+                }
+            },
             // An app in a home folder is a home icon like any other: its
             // menu while the finger is held, and a drag once it moves - to
             // another place in the folder, or out past the card's edge onto
@@ -5197,7 +5230,7 @@ class LauncherActivity :
         // folder's swipe up opens it in place of this card.
         val openInPlace: (LauncherItem) -> Unit = {
             popup?.dismissForAction()
-            showFolderPopup(anchor, it)
+            showFolderPopup(anchor, it, trail + folder)
         }
         adapter.attachSwipe = { tile, member ->
             attachIconSwipe(tile, member, openFolder = openInPlace) {
@@ -5217,6 +5250,19 @@ class LauncherActivity :
         val prefs = viewModel.state.value.prefs
         popup = folderPopup.show(
             anchor = anchor,
+            origin = origin,
+            onUserClose = trail.lastOrNull()?.let { parent ->
+                {
+                    // Once this card's own close has been dealt with.
+                    binding.root.post {
+                        val current = viewModel.state.value.model.items.firstOrNull { it.id == parent.id }
+                        if (current != null && lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)) {
+                            showFolderPopup(anchor, current, trail.dropLast(1))
+                        }
+                    }
+                    Unit
+                }
+            },
             title = folder.label,
             members = viewModel.folderMembers(folder.id),
             adapter = adapter,

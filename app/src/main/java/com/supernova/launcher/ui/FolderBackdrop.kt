@@ -14,16 +14,26 @@ import com.supernova.launcher.R
 // takes over from another (a folder opened in place of a folder) starts from
 // where that one had got to, so the home screen doesn't flash back between.
 internal class FolderBackdrop private constructor(
-    // Each view the folder hides, with the alpha it rests at.
+    // Each view the folder covers, with the alpha it rests at.
     private val resting: Map<View, Float>,
     // What the home screen is scaled to by the end, and by how far along
-    // it has faded out.
+    // it has faded out (BLOOM).
     private val scaleTo: Float,
     private val goneAt: Float,
     // How far gone the home screen already was when this one took over.
-    private var floor: Float
+    private var floor: Float,
+    // ZOOM: no fade. The home screen stays solid until the folder is all
+    // but open, then takes the surrounding-items look.
+    private val solid: Boolean,
+    private val surround: Int,
+    // ZOOM: the opened folder's own icon, out of the way once it is open.
+    private val opened: View?
 ) {
     private var live = true
+    private val openedAlpha = opened?.alpha ?: 1f
+
+    // Darkens what is behind the open folder, where that look is picked.
+    var scrim: View? = null
 
     // How far gone the home screen was drawn last.
     private var drawn = floor
@@ -34,12 +44,25 @@ internal class FolderBackdrop private constructor(
         if (progress >= 1f) floor = 0f
         val p = maxOf(progress, floor).coerceIn(0f, 1f)
         drawn = p
-        val alpha = 1f - (p / goneAt).coerceAtMost(1f)
+        val done = p >= SOLID_UNTIL
+        val alpha = when {
+            !solid -> 1f - (p / goneAt).coerceAtMost(1f)
+            !done -> 1f
+            surround == FolderTuning.SURROUND_HIDDEN -> 0f
+            surround == FolderTuning.SURROUND_FADED -> FADED_ALPHA
+            else -> 1f
+        }
         val scale = 1f + (scaleTo - 1f) * p
         for ((view, base) in resting) {
             view.alpha = base * alpha
             view.scaleX = scale
             view.scaleY = scale
+        }
+        if (solid) {
+            opened?.alpha = if (done) 0f else openedAlpha
+            scrim?.setBackgroundColor(
+                if (done && surround == FolderTuning.SURROUND_DARKENED) DARKEN else 0
+            )
         }
     }
 
@@ -55,15 +78,27 @@ internal class FolderBackdrop private constructor(
             view.scaleY = 1f
             view.resetPivot()
         }
+        opened?.alpha = openedAlpha
+        scrim?.setBackgroundColor(0)
     }
 
     companion object {
+        private const val SOLID_UNTIL = 0.97f
+        private const val FADED_ALPHA = 0.3f
+        private const val DARKEN = 0xB0000000.toInt()
+
         private val HOME_VIEWS = listOf(
             R.id.workspacePager, R.id.dockBar, R.id.pageIndicator,
             R.id.dockSwipeIndicator, R.id.desktopSearchBar, R.id.desktopSearchWidget
         )
 
         private var current: FolderBackdrop? = null
+
+        // The home screen back while the folder stays up, unseen: an app is
+        // being dragged out of it.
+        fun release() {
+            current?.restore()
+        }
 
         // The backdrop for a folder opened from `anchor`, or null where the
         // folder isn't on the home screen or the dock (the drawer's, a search
@@ -77,15 +112,21 @@ internal class FolderBackdrop private constructor(
 
             // A live one on these same views is the folder this one replaces.
             val before = current?.takeIf { it.live && it.resting.keys == views.toSet() }
-            if (before == null) current?.live = false
+            if (before == null) current?.restore()
             val resting = before?.resting ?: views.associateWith { it.alpha }
             // ZOOM draws in about the folder's icon; BLOOM draws back about
             // the middle of the screen.
             if (before == null) pivotOn(if (zoom) anchor else null, root, views)
+            // The one replaced gives its hidden icon back before this one
+            // takes its own note of it.
+            before?.opened?.alpha = before?.openedAlpha ?: 1f
             before?.live = false
             val scaleTo = (if (zoom) tuning.zoomHomePct else tuning.bloomHomePct) / 100f
-            return FolderBackdrop(resting, scaleTo, tuning.homeFadePct / 100f, floor = before?.drawn ?: 0f)
-                .also { current = it }
+            val opened = anchor.takeIf { zoom && it !== pager }
+            return FolderBackdrop(
+                resting, scaleTo, tuning.homeFadePct / 100f, before?.drawn ?: 0f,
+                zoom, tuning.surround, opened
+            ).also { current = it }
         }
 
         // Every view scales about one point on the screen.

@@ -4,6 +4,7 @@ import android.animation.Animator
 import android.animation.AnimatorListenerAdapter
 import android.animation.TimeInterpolator
 import android.animation.ValueAnimator
+import android.graphics.Rect
 import android.view.View
 import android.view.ViewGroup
 import com.supernova.launcher.R
@@ -20,11 +21,14 @@ import com.supernova.launcher.R
 // fade in at their own time.
 internal class FolderBloom(
     private val card: ViewGroup,
-    anchor: View,
+    // Where it comes out of and goes back into, on screen.
+    origin: Rect,
     private val grid: View,
     private val title: View,
     private val backdrop: FolderBackdrop,
-    private val tuning: FolderTuning
+    private val tuning: FolderTuning,
+    // ZOOM: nothing fades.
+    private val solid: Boolean
 ) : FolderMotion {
 
     private val restX = card.translationX
@@ -43,15 +47,9 @@ internal class FolderBloom(
     override var onFrame: (() -> Unit)? = null
 
     init {
-        // The icon alone, not its label or the rest of its cell, as
-        // FolderReveal takes it. A folder opened from somewhere else comes
-        // out of the middle of whatever it was opened from.
-        val icon: View? = anchor.findViewById(R.id.icon) ?: anchor.findViewById(R.id.appIcon)
-        val from = icon ?: anchor
-        val at = IntArray(2).also(from::getLocationOnScreen)
         val parentAt = IntArray(2).also((card.parent as View)::getLocationOnScreen)
-        iconX = at[0] + from.width * from.scaleX / 2f - parentAt[0]
-        iconY = at[1] + from.height * from.scaleY / 2f - parentAt[1]
+        iconX = origin.exactCenterX() - parentAt[0]
+        iconY = origin.exactCenterY() - parentAt[1]
     }
 
     // In the icon, for the frames before open().
@@ -102,8 +100,13 @@ internal class FolderBloom(
         // taken out of it.
         card.translationX = mix(iconX - card.left - card.width / 2f, restX, value)
         card.translationY = mix(iconY - card.top - card.height / 2f, restY, value)
-        grid.alpha = ramp(value, GRID_FROM, GRID_TO)
-        title.alpha = ramp(value, TITLE_FROM, TITLE_TO)
+        if (solid) {
+            grid.alpha = if (value > 0.02f) 1f else 0f
+            title.alpha = if (value >= TITLE_TO) 1f else 0f
+        } else {
+            grid.alpha = ramp(value, GRID_FROM, GRID_TO)
+            title.alpha = ramp(value, TITLE_FROM, TITLE_TO)
+        }
         backdrop.apply(value)
         onFrame?.invoke()
     }

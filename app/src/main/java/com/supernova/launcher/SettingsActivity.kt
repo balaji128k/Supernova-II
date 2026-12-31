@@ -999,6 +999,15 @@ class SettingsActivity : AppCompatActivity() {
                 if (label == R.string.settings_group_app && AppLanguage.offered) add(languageLink())
                 members.forEach { add(sectionLink(it)) }
             }
+            // Under Labs: the folder's tuning sliders.
+            add(
+                SettingItem.SectionLink(
+                    R.string.developer_options,
+                    icon = R.drawable.ic_settings_icons,
+                    subtitle = { getString(R.string.developer_options_subtitle) },
+                    onClick = { com.supernova.launcher.ui.DevOptions.show(this@SettingsActivity) }
+                )
+            )
             add(restartLink())
         }
     }
