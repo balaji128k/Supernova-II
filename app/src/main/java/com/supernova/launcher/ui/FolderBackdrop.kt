@@ -26,7 +26,7 @@ internal class FolderBackdrop private constructor(
     // but open, then takes the surrounding-items look.
     private val solid: Boolean,
     private val surround: Int,
-    // ZOOM: the opened folder's own icon, out of the way once it is open.
+    // ZOOM: the opened folder's own icon, fading out as the folder opens.
     private val opened: View?,
     // Where each view's translation rests.
     private val restingAt: Map<View, Pair<Float, Float>>,
@@ -70,7 +70,7 @@ internal class FolderBackdrop private constructor(
             }
         }
         if (solid) {
-            opened?.alpha = if (done) 0f else openedAlpha
+            opened?.alpha = openedAlpha * (1f - (p / ICON_GONE_AT).coerceAtMost(1f))
             scrim?.setBackgroundColor(
                 if (done && surround == FolderTuning.SURROUND_DARKENED) DARKEN else 0
             )
@@ -100,6 +100,8 @@ internal class FolderBackdrop private constructor(
 
     companion object {
         private const val SOLID_UNTIL = 0.97f
+        // How far into the opening the pressed folder has faded out.
+        private const val ICON_GONE_AT = 0.5f
         private const val FADED_ALPHA = 0.3f
         private const val DARKEN = 0xB0000000.toInt()
 
