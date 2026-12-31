@@ -27,7 +27,13 @@ internal class FolderBackdrop private constructor(
     private val solid: Boolean,
     private val surround: Int,
     // ZOOM: the opened folder's own icon, out of the way once it is open.
-    private val opened: View?
+    private val opened: View?,
+    // Where each view's translation rests.
+    private val restingAt: Map<View, Pair<Float, Float>>,
+    // ZOOM: how far the folder's icon has to travel to reach the middle of
+    // the screen. Scaling about the icon alone leaves it where it was.
+    val shiftX: Float,
+    val shiftY: Float
 ) {
     private var live = true
     private val openedAlpha = opened?.alpha ?: 1f
@@ -57,6 +63,11 @@ internal class FolderBackdrop private constructor(
             view.alpha = base * alpha
             view.scaleX = scale
             view.scaleY = scale
+            if (solid) {
+                val (x, y) = restingAt.getValue(view)
+                view.translationX = x + shiftX * p
+                view.translationY = y + shiftY * p
+            }
         }
         if (solid) {
             opened?.alpha = if (done) 0f else openedAlpha
@@ -76,6 +87,11 @@ internal class FolderBackdrop private constructor(
             view.alpha = base
             view.scaleX = 1f
             view.scaleY = 1f
+            if (solid) {
+                val (x, y) = restingAt.getValue(view)
+                view.translationX = x
+                view.translationY = y
+            }
             view.resetPivot()
         }
         opened?.alpha = openedAlpha
@@ -116,7 +132,19 @@ internal class FolderBackdrop private constructor(
             val resting = before?.resting ?: views.associateWith { it.alpha }
             // ZOOM draws in about the folder's icon; BLOOM draws back about
             // the middle of the screen.
-            if (before == null) pivotOn(if (zoom) anchor else null, root, views)
+            val restingAt = before?.restingAt
+                ?: views.associateWith { it.translationX to it.translationY }
+            // One that takes over keeps the pivot, and so the travel, it had.
+            var shiftX = before?.shiftX ?: 0f
+            var shiftY = before?.shiftY ?: 0f
+            if (before == null) {
+                val (x, y) = pivotOn(if (zoom) anchor else null, root, views)
+                if (zoom) {
+                    val rootAt = IntArray(2).also(root::getLocationOnScreen)
+                    shiftX = rootAt[0] + root.width / 2f - x
+                    shiftY = rootAt[1] + root.height / 2f - y
+                }
+            }
             // The one replaced gives its hidden icon back before this one
             // takes its own note of it.
             before?.opened?.alpha = before?.openedAlpha ?: 1f
@@ -125,12 +153,12 @@ internal class FolderBackdrop private constructor(
             val opened = anchor.takeIf { zoom && it !== pager }
             return FolderBackdrop(
                 resting, scaleTo, tuning.homeFadePct / 100f, before?.drawn ?: 0f,
-                zoom, tuning.surround, opened
+                zoom, tuning.surround, opened, restingAt, shiftX, shiftY
             ).also { current = it }
         }
 
         // Every view scales about one point on the screen.
-        private fun pivotOn(anchor: View?, root: View, views: List<View>) {
+        private fun pivotOn(anchor: View?, root: View, views: List<View>): Pair<Float, Float> {
             val icon: View = anchor?.let { it.findViewById<View>(R.id.icon) ?: it.findViewById<View>(R.id.appIcon) ?: it } ?: root
             val iconAt = IntArray(2).also(icon::getLocationOnScreen)
             val x = iconAt[0] + icon.width / 2f
@@ -140,6 +168,7 @@ internal class FolderBackdrop private constructor(
                 view.pivotX = x - at[0]
                 view.pivotY = y - at[1]
             }
+            return x to y
         }
 
         private fun View.isInside(ancestor: View?): Boolean {

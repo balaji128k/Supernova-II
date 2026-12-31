@@ -123,6 +123,8 @@ object SettingsCatalogue {
         // READ_CONTACTS runtime request when it isn't granted yet.
         val onSearchContactsEnabled: () -> Unit = {},
         val editPopupRows: () -> Unit = {},
+        // Developer options: redraw after a value changes.
+        val refreshDevOptions: () -> Unit = {},
         // Feed page: contextual permission requests on genuine enables (the
         // contacts-search pattern), the custom-cards manager, and the
         // notification-access deep link for the media card note row.
@@ -2140,7 +2142,8 @@ object SettingsCatalogue {
                     look = SettingItem.RowLook(positive = { permission.granted(context) })
                 )
             }
-        )
+        ),
+        com.supernova.launcher.ui.DevOptions.section(context, actions.pickChoice, actions.refreshDevOptions)
     )
     }
 

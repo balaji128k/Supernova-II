@@ -98,8 +98,8 @@ internal class FolderBloom(
         card.scaleY = scale
         // From where the card rests at its size now: it resizes as apps are
         // taken out of it.
-        card.translationX = mix(iconX - card.left - card.width / 2f, restX, value)
-        card.translationY = mix(iconY - card.top - card.height / 2f, restY, value)
+        card.translationX = mix(iconX + backdrop.shiftX * value - card.left - card.width / 2f, restX, value)
+        card.translationY = mix(iconY + backdrop.shiftY * value - card.top - card.height / 2f, restY, value)
         if (solid) {
             grid.alpha = if (value > 0.02f) 1f else 0f
             title.alpha = if (value >= TITLE_TO) 1f else 0f

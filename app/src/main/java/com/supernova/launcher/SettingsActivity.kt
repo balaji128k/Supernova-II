@@ -481,6 +481,10 @@ class SettingsActivity : AppCompatActivity() {
             resetCustomIcons = ::confirmResetCustomIcons,
             resetHiddenLabels = ::confirmResetHiddenLabels,
             confirmDrawerKeyboard = ::confirmDrawerKeyboard,
+            refreshDevOptions = {
+                com.supernova.launcher.ui.LayoutOutlines.sync(window.decorView)
+                render()
+            },
             exportIcons = { exportIconsLauncher.launch("super-launcher-icons.zip") },
             managePermission = ::manageLabsPermission,
             clearIconCache = {
@@ -645,6 +649,7 @@ class SettingsActivity : AppCompatActivity() {
             if (searchActive || currentSection != null) navigateBack() else finish()
         }
         onBackPressedDispatcher.addCallback(this, backCallback)
+        binding.settingsMoreButton.setOnClickListener(::showDevMenu)
         binding.settingsSearchButton.setOnClickListener { setSearchActive(!searchActive) }
         binding.settingsSearchInput.doAfterTextChanged {
             if (searchActive) render()
@@ -973,7 +978,8 @@ class SettingsActivity : AppCompatActivity() {
                 R.string.settings_section_icons, R.string.gestures, R.string.settings_section_search
             ),
             R.string.settings_group_app to listOf(
-                R.string.about, R.string.settings_section_backup, R.string.permissions, R.string.labs
+                R.string.about, R.string.settings_section_backup, R.string.permissions, R.string.labs,
+                R.string.developer_options
             )
         )
         val grouped = groups.flatMap { it.second }.toSet()
@@ -999,15 +1005,6 @@ class SettingsActivity : AppCompatActivity() {
                 if (label == R.string.settings_group_app && AppLanguage.offered) add(languageLink())
                 members.forEach { add(sectionLink(it)) }
             }
-            // Under Labs: the folder's tuning sliders.
-            add(
-                SettingItem.SectionLink(
-                    R.string.developer_options,
-                    icon = R.drawable.ic_settings_icons,
-                    subtitle = { getString(R.string.developer_options_subtitle) },
-                    onClick = { com.supernova.launcher.ui.DevOptions.show(this@SettingsActivity) }
-                )
-            )
             add(restartLink())
         }
     }
@@ -1077,12 +1074,29 @@ class SettingsActivity : AppCompatActivity() {
     // A different page starts at the top. Searching stays on the same page.
     private var shownPage: Pair<Tab, Int?>? = null
 
+    // Developer options' overflow: copy the values out, or go back to the defaults.
+    private fun showDevMenu(anchor: View) {
+        val menu = android.widget.PopupMenu(this, anchor)
+        menu.menu.add(R.string.dev_copy_values).setOnMenuItemClickListener {
+            com.supernova.launcher.ui.DevOptions.copyValues(this)
+            true
+        }
+        menu.menu.add(R.string.dev_reset).setOnMenuItemClickListener {
+            com.supernova.launcher.ui.DevOptions.reset(this)
+            com.supernova.launcher.ui.LayoutOutlines.sync(window.decorView)
+            render()
+            true
+        }
+        menu.show()
+    }
+
     private fun applyHeader(section: SettingsSection?) {
         val root = section == null
         tabSwipe.enabled = root && !searchActive
         binding.settingsTabs.isVisible = root
         binding.rootSearch.isVisible = root
         binding.settingsToolbar.isVisible = !root
+        binding.settingsMoreButton.isVisible = section?.title == R.string.developer_options && !searchActive
         // A restored page or a search result can change tabs without a tap.
         if (root && binding.settingsTabs.selectedTabPosition != currentTab.ordinal) {
             binding.settingsTabs.getTabAt(currentTab.ordinal)?.select()
@@ -2609,7 +2623,8 @@ class SettingsActivity : AppCompatActivity() {
             R.string.settings_section_backup to (R.drawable.ic_settings_backup to R.string.section_backup_subtitle),
             R.string.about to (R.drawable.ic_settings_about to R.string.section_about_subtitle),
             R.string.labs to (R.drawable.ic_settings_labs to R.string.section_labs_subtitle),
-            R.string.permissions to (R.drawable.ic_settings_permissions to R.string.section_permissions_subtitle)
+            R.string.permissions to (R.drawable.ic_settings_permissions to R.string.section_permissions_subtitle),
+            R.string.developer_options to (R.drawable.ic_settings_icons to R.string.developer_options_subtitle)
         )
 
         private const val STATE_TAB = "settings_tab"

@@ -1,6 +1,5 @@
 package com.supernova.launcher.ui
 
-import android.app.Activity
 import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
@@ -13,142 +12,90 @@ import android.graphics.drawable.Drawable
 import android.os.SystemClock
 import android.view.View
 import android.view.ViewGroup
-import android.widget.AdapterView
-import android.widget.ArrayAdapter
-import android.widget.LinearLayout
-import android.widget.ScrollView
-import android.widget.SeekBar
-import android.widget.Spinner
-import android.widget.Switch
-import android.widget.TextView
-import com.google.android.material.dialog.MaterialAlertDialogBuilder
+import com.supernova.launcher.R
+import com.supernova.launcher.ui.settings.Choice
+import com.supernova.launcher.ui.settings.SettingItem
+import com.supernova.launcher.ui.settings.SettingsSection
 import java.lang.ref.WeakReference
 import java.util.WeakHashMap
 
-// Sliders for the folder animation and layout, and the layout outlines
-// switch. Every change is saved at once and used by the next folder opened.
+// The Developer options page: the folder animation and layout values, and
+// the layout outlines switch. Every change is saved at once and used by the
+// next folder opened.
 internal object DevOptions {
-    fun show(context: Context) {
-        var tuning = FolderTuning.load(context)
-        val pad = (20 * context.resources.displayMetrics.density).toInt()
-        val list = LinearLayout(context).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad, pad / 2, pad, pad / 2)
-        }
+    // pick shows a choice menu; refresh redraws the page's values.
+    fun section(context: Context, pick: (Choice) -> Unit, refresh: () -> Unit): SettingsSection {
+        fun now() = FolderTuning.load(context)
+        fun change(next: (FolderTuning) -> FolderTuning) = next(now()).save(context)
 
-        fun change(next: FolderTuning) {
-            tuning = next
-            next.save(context)
-        }
+        fun slider(
+            title: Int, min: Int, max: Int, step: Int, unit: String,
+            get: (FolderTuning) -> Int, set: FolderTuning.(Int) -> FolderTuning
+        ) = SettingItem.Slider(
+            title, min = min, max = max, step = step,
+            get = { get(now()) },
+            set = { value -> change { it.set(value) } },
+            display = { "$it$unit" }
+        )
 
-        fun label(text: String) = TextView(context).apply {
-            this.text = text
-            setPadding(0, pad / 2, 0, 0)
-            list.addView(this)
-        }
+        fun choice(
+            title: Int, names: List<String>,
+            get: (FolderTuning) -> Int, set: FolderTuning.(Int) -> FolderTuning
+        ) = SettingItem.Row(
+            title,
+            subtitle = { names.getOrNull(get(now())) },
+            onClick = {
+                pick(Choice(title, names, get(now()), { index ->
+                    change { it.set(index) }
+                    refresh()
+                }))
+            }
+        )
 
-        fun slider(name: String, min: Int, max: Int, step: Int, value: Int, unit: String, set: (Int) -> Unit) {
-            val shown = label("$name: $value$unit")
-            list.addView(SeekBar(context).apply {
-                this.max = (max - min) / step
-                progress = (value - min) / step
-                setOnSeekBarChangeListener(object : SeekBar.OnSeekBarChangeListener {
-                    override fun onProgressChanged(bar: SeekBar, progress: Int, fromUser: Boolean) {
-                        if (!fromUser) return
-                        val now = min + progress * step
-                        shown.text = "$name: $now$unit"
-                        set(now)
+        return SettingsSection(
+            R.string.developer_options,
+            listOf(
+                SettingItem.Header(R.string.dev_group_home),
+                choice(R.string.dev_surround, FolderTuning.SURROUND_NAMES, { it.surround }) { copy(surround = it) },
+
+                SettingItem.Header(R.string.dev_group_animations),
+                slider(R.string.dev_open_duration, 100, 1200, 10, " ms", { it.openMs }) { copy(openMs = it) },
+                slider(R.string.dev_close_duration, 80, 1000, 10, " ms", { it.closeMs }) { copy(closeMs = it) },
+                choice(R.string.dev_open_curve, FolderTuning.CURVE_NAMES, { it.openCurve }) { copy(openCurve = it) },
+                choice(R.string.dev_close_curve, FolderTuning.CURVE_NAMES, { it.closeCurve }) { copy(closeCurve = it) },
+                slider(R.string.dev_app_start, 5, 90, 5, "%", { it.appStartPct }) { copy(appStartPct = it) },
+                slider(R.string.dev_bloom_home, 70, 100, 1, "%", { it.bloomHomePct }) { copy(bloomHomePct = it) },
+                slider(R.string.dev_zoom_scale, 120, 900, 10, "%", { it.zoomHomePct }) { copy(zoomHomePct = it) },
+                slider(R.string.dev_home_fade, 30, 100, 5, "%", { it.homeFadePct }) { copy(homeFadePct = it) },
+
+                SettingItem.Header(R.string.dev_group_folder),
+                slider(R.string.dev_title_size, 18, 44, 1, " sp", { it.titleSp }) { copy(titleSp = it) },
+                slider(R.string.dev_title_gap, 0, 80, 2, " dp", { it.titleGapDp }) { copy(titleGapDp = it) },
+                slider(R.string.dev_row_gap, 0, 48, 2, " dp", { it.rowGapDp }) { copy(rowGapDp = it) },
+                slider(R.string.dev_grid_width, 55, 90, 1, "%", { it.gridWidthPct }) { copy(gridWidthPct = it) },
+                slider(R.string.dev_follow, 0, 100, 5, "%", { it.followPct }) { copy(followPct = it) },
+                slider(R.string.dev_top, 4, 30, 1, "%", { it.topPct }) { copy(topPct = it) },
+                slider(R.string.dev_bottom, 55, 95, 1, "%", { it.bottomPct }) { copy(bottomPct = it) },
+
+                SettingItem.Header(R.string.dev_group_debug),
+                SettingItem.Toggle(
+                    R.string.dev_outlines,
+                    get = { now().outlines },
+                    set = { on ->
+                        change { it.copy(outlines = on) }
+                        refresh()
                     }
-
-                    override fun onStartTrackingTouch(bar: SeekBar) = Unit
-                    override fun onStopTrackingTouch(bar: SeekBar) = Unit
-                })
-            })
-        }
-
-        fun choice(name: String, names: List<String>, value: Int, set: (Int) -> Unit) {
-            label(name)
-            list.addView(Spinner(context).apply {
-                adapter = ArrayAdapter(context, android.R.layout.simple_spinner_dropdown_item, names)
-                setSelection(value)
-                onItemSelectedListener = object : AdapterView.OnItemSelectedListener {
-                    override fun onItemSelected(parent: AdapterView<*>?, view: View?, position: Int, id: Long) =
-                        set(position)
-
-                    override fun onNothingSelected(parent: AdapterView<*>?) = Unit
-                }
-            })
-        }
-
-        fun header(text: String) = label(text).apply {
-            textSize = 18f
-            typeface = android.graphics.Typeface.DEFAULT_BOLD
-            setPadding(0, pad, 0, 0)
-        }
-
-        header("Home screen")
-        choice("Surrounding items behind a Zoom folder", FolderTuning.SURROUND_NAMES, tuning.surround) {
-            change(tuning.copy(surround = it))
-        }
-
-        header("Animations")
-        slider("Open duration", 100, 1200, 10, tuning.openMs, " ms") { change(tuning.copy(openMs = it)) }
-        slider("Close duration", 80, 1000, 10, tuning.closeMs, " ms") { change(tuning.copy(closeMs = it)) }
-        choice("Open animation curve", FolderTuning.CURVE_NAMES, tuning.openCurve) {
-            change(tuning.copy(openCurve = it))
-        }
-        choice("Close animation curve", FolderTuning.CURVE_NAMES, tuning.closeCurve) {
-            change(tuning.copy(closeCurve = it))
-        }
-        slider("Apps start size", 5, 90, 5, tuning.appStartPct, "%") { change(tuning.copy(appStartPct = it)) }
-        slider("Bloom: home shrinks to", 70, 100, 1, tuning.bloomHomePct, "%") {
-            change(tuning.copy(bloomHomePct = it))
-        }
-        slider("Zoom scale", 120, 900, 10, tuning.zoomHomePct, "%") { change(tuning.copy(zoomHomePct = it)) }
-        slider("Bloom: home fully faded at", 30, 100, 5, tuning.homeFadePct, "% of open") {
-            change(tuning.copy(homeFadePct = it))
-        }
-
-        header("Folder")
-        slider("Title size", 18, 44, 1, tuning.titleSp, " sp") { change(tuning.copy(titleSp = it)) }
-        slider("Gap under title", 0, 80, 2, tuning.titleGapDp, " dp") { change(tuning.copy(titleGapDp = it)) }
-        slider("Extra row spacing", 0, 48, 2, tuning.rowGapDp, " dp") { change(tuning.copy(rowGapDp = it)) }
-        slider("Grid width", 55, 90, 1, tuning.gridWidthPct, "% of screen") {
-            change(tuning.copy(gridWidthPct = it))
-        }
-        slider("Follow folder position", 0, 100, 5, tuning.followPct, "%") { change(tuning.copy(followPct = it)) }
-        slider("Highest the title goes", 4, 30, 1, tuning.topPct, "% from top") {
-            change(tuning.copy(topPct = it))
-        }
-        slider("Lowest the apps go", 55, 95, 1, tuning.bottomPct, "% from top") {
-            change(tuning.copy(bottomPct = it))
-        }
-
-        header("Debug")
-        list.addView(Switch(context).apply {
-            text = "Show layout outlines and view names"
-            isChecked = tuning.outlines
-            setPadding(0, pad, 0, 0)
-            setOnCheckedChangeListener { _, checked ->
-                change(tuning.copy(outlines = checked))
-                (context as? Activity)?.let { LayoutOutlines.sync(it.window.decorView) }
-            }
-        })
-
-        MaterialAlertDialogBuilder(context)
-            .setTitle("Developer options")
-            .setView(ScrollView(context).apply { addView(list) })
-            .setPositiveButton("Done", null)
-            .setNeutralButton("Copy values") { _, _ ->
-                context.getSystemService(ClipboardManager::class.java)
-                    ?.setPrimaryClip(ClipData.newPlainText("folder tuning", tuning.describe()))
-            }
-            .setNegativeButton("Reset") { _, _ ->
-                FolderTuning().save(context)
-                (context as? Activity)?.let { LayoutOutlines.sync(it.window.decorView) }
-            }
-            .show()
+                )
+            )
+        )
     }
+
+    fun copyValues(context: Context) {
+        context.getSystemService(ClipboardManager::class.java)
+            ?.setPrimaryClip(ClipData.newPlainText("folder tuning", FolderTuning.load(context).describe()))
+    }
+
+    fun reset(context: Context) = FolderTuning().save(context)
 }
 
 // Draws every visible view's bounds, with its id, over a window: which view

@@ -121,6 +121,16 @@
                     android:contentDescription="@string/settings_search_hint"
                     android:src="@drawable/ic_search"
                     app:tint="@color/settingsText" />
+
+                <ImageButton
+                    android:id="@+id/settingsMoreButton"
+                    android:layout_width="48dp"
+                    android:layout_height="48dp"
+                    android:background="?attr/selectableItemBackgroundBorderless"
+                    android:contentDescription="@string/dev_more"
+                    android:src="@drawable/ic_more_vert"
+                    android:visibility="gone"
+                    app:tint="@color/settingsText" />
             </LinearLayout>
 
             <!-- Pinned preview: section screens park their live

@@ -15,18 +15,18 @@ internal data class FolderTuning(
     val closeMs: Int = 220,
     val openCurve: Int = 0,
     val closeCurve: Int = 1,
-    val appStartPct: Int = 30,
-    val bloomHomePct: Int = 92,
-    val zoomHomePct: Int = 400,
+    val appStartPct: Int = 25,
+    val bloomHomePct: Int = 90,
+    val zoomHomePct: Int = 720,
     val homeFadePct: Int = 80,
     val titleSp: Int = 30,
     val titleGapDp: Int = 32,
     val rowGapDp: Int = 12,
     val gridWidthPct: Int = 78,
-    val followPct: Int = 65,
+    val followPct: Int = 40,
     val topPct: Int = 12,
     val bottomPct: Int = 80,
-    val surround: Int = SURROUND_HIDDEN,
+    val surround: Int = SURROUND_FADED,
     val outlines: Boolean = false
 ) {
     fun save(context: Context) {
