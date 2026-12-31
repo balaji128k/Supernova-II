@@ -22,8 +22,8 @@ internal class FolderBackdrop private constructor(
     private val goneAt: Float,
     // How far gone the home screen already was when this one took over.
     private var floor: Float,
-    // ZOOM: no fade. The home screen stays solid until the folder is all
-    // but open, then takes the surrounding-items look.
+    // ZOOM: the home screen goes over to the surrounding-items look as it
+    // zooms.
     private val solid: Boolean,
     private val surround: Int,
     // ZOOM: the opened folder's own icon, fading out as the folder opens.
@@ -50,14 +50,16 @@ internal class FolderBackdrop private constructor(
         if (progress >= 1f) floor = 0f
         val p = maxOf(progress, floor).coerceIn(0f, 1f)
         drawn = p
-        val done = p >= SOLID_UNTIL
-        val alpha = when {
-            !solid -> 1f - (p / goneAt).coerceAtMost(1f)
-            !done -> 1f
+        // How far along the fade is, the same way for every look.
+        val faded = (p / goneAt).coerceAtMost(1f)
+        // What the home screen ends at: ZOOM goes to the picked look.
+        val endAlpha = when {
+            !solid -> 0f
             surround == FolderTuning.SURROUND_HIDDEN -> 0f
             surround == FolderTuning.SURROUND_FADED -> FADED_ALPHA
             else -> 1f
         }
+        val alpha = 1f + (endAlpha - 1f) * faded
         val scale = 1f + (scaleTo - 1f) * p
         for ((view, base) in resting) {
             view.alpha = base * alpha
@@ -71,9 +73,8 @@ internal class FolderBackdrop private constructor(
         }
         if (solid) {
             opened?.alpha = openedAlpha * (1f - (p / ICON_GONE_AT).coerceAtMost(1f))
-            scrim?.setBackgroundColor(
-                if (done && surround == FolderTuning.SURROUND_DARKENED) DARKEN else 0
-            )
+            val dark = if (surround == FolderTuning.SURROUND_DARKENED) (DARKEN_ALPHA * faded).toInt() else 0
+            scrim?.setBackgroundColor(dark shl 24)
         }
     }
 
@@ -99,11 +100,10 @@ internal class FolderBackdrop private constructor(
     }
 
     companion object {
-        private const val SOLID_UNTIL = 0.97f
         // How far into the opening the pressed folder has faded out.
         private const val ICON_GONE_AT = 0.5f
         private const val FADED_ALPHA = 0.3f
-        private const val DARKEN = 0xB0000000.toInt()
+        private const val DARKEN_ALPHA = 0xB0
 
         private val HOME_VIEWS = listOf(
             R.id.workspacePager, R.id.dockBar, R.id.pageIndicator,

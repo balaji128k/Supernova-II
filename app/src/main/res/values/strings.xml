@@ -1367,7 +1367,7 @@
     <string name="dev_app_start">Apps start size</string>
     <string name="dev_bloom_home">Bloom: home shrinks to</string>
     <string name="dev_zoom_scale">Zoom scale</string>
-    <string name="dev_home_fade">Bloom: home fully faded at</string>
+    <string name="dev_home_fade">Home fade finishes at</string>
     <string name="dev_title_size">Folder title size</string>
     <string name="dev_title_gap">Gap under title</string>
     <string name="dev_row_gap">Extra row spacing</string>

@@ -27,7 +27,7 @@ internal class FolderBloom(
     private val title: View,
     private val backdrop: FolderBackdrop,
     private val tuning: FolderTuning,
-    // ZOOM: nothing fades.
+    // ZOOM: the apps show at once, without fading in.
     private val solid: Boolean
 ) : FolderMotion {
 
@@ -102,7 +102,7 @@ internal class FolderBloom(
         card.translationY = mix(iconY + backdrop.shiftY * value - card.top - card.height / 2f, restY, value)
         if (solid) {
             grid.alpha = if (value > 0.02f) 1f else 0f
-            title.alpha = if (value >= TITLE_TO) 1f else 0f
+            title.alpha = ramp(value, TITLE_FROM, TITLE_TO)
         } else {
             grid.alpha = ramp(value, GRID_FROM, GRID_TO)
             title.alpha = ramp(value, TITLE_FROM, TITLE_TO)
