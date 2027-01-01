@@ -55,7 +55,7 @@ internal class FolderBackdrop private constructor(
         // What the home screen ends at: ZOOM goes to the picked look.
         val endAlpha = when {
             !solid -> 0f
-            surround == FolderTuning.SURROUND_HIDDEN -> 0f
+            surround == FolderTuning.SURROUND_FADE_OUT -> 0f
             surround == FolderTuning.SURROUND_FADED -> FADED_ALPHA
             else -> 1f
         }
@@ -154,7 +154,7 @@ internal class FolderBackdrop private constructor(
             val scaleTo = (if (zoom) tuning.zoomHomePct else tuning.bloomHomePct) / 100f
             val opened = anchor.takeIf { zoom && it !== pager }
             return FolderBackdrop(
-                resting, scaleTo, tuning.homeFadePct / 100f, before?.drawn ?: 0f,
+                resting, scaleTo, (if (zoom) tuning.zoomFadePct else tuning.homeFadePct) / 100f, before?.drawn ?: 0f,
                 zoom, tuning.surround, opened, restingAt, shiftX, shiftY
             ).also { current = it }
         }

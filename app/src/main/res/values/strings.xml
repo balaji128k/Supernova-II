@@ -1378,4 +1378,5 @@
     <string name="dev_page_title">Title and spacing</string>
     <string name="dev_page_position">Position</string>
     <string name="dev_page_debug">Debug</string>
+    <string name="dev_zoom_fade">Home fade finishes at</string>
 </resources>

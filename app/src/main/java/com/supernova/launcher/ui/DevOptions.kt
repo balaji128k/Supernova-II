@@ -66,17 +66,18 @@ internal object DevOptions {
                 slider(R.string.dev_close_duration, 80, 1000, 10, " ms", { it.closeMs }) { copy(closeMs = it) },
                 choice(R.string.dev_open_curve, FolderTuning.CURVE_NAMES, { it.openCurve }) { copy(openCurve = it) },
                 choice(R.string.dev_close_curve, FolderTuning.CURVE_NAMES, { it.closeCurve }) { copy(closeCurve = it) },
-                slider(R.string.dev_app_start, 5, 90, 5, "%", { it.appStartPct }) { copy(appStartPct = it) },
-                slider(R.string.dev_home_fade, 30, 100, 5, "%", { it.homeFadePct }) { copy(homeFadePct = it) }
+                slider(R.string.dev_app_start, 5, 90, 5, "%", { it.appStartPct }) { copy(appStartPct = it) }
             ),
             page(
                 R.string.dev_page_zoom,
                 slider(R.string.dev_zoom_scale, 40, 900, 10, "%", { it.zoomHomePct }) { copy(zoomHomePct = it) },
-                choice(R.string.dev_surround, FolderTuning.SURROUND_NAMES, { it.surround }) { copy(surround = it) }
+                choice(R.string.dev_surround, FolderTuning.SURROUND_NAMES, { it.surround }) { copy(surround = it) },
+                slider(R.string.dev_zoom_fade, 10, 100, 5, "%", { it.zoomFadePct }) { copy(zoomFadePct = it) }
             ),
             page(
                 R.string.dev_page_bloom,
-                slider(R.string.dev_bloom_home, 70, 100, 1, "%", { it.bloomHomePct }) { copy(bloomHomePct = it) }
+                slider(R.string.dev_bloom_home, 70, 100, 1, "%", { it.bloomHomePct }) { copy(bloomHomePct = it) },
+                slider(R.string.dev_home_fade, 30, 100, 5, "%", { it.homeFadePct }) { copy(homeFadePct = it) }
             ),
             page(
                 R.string.dev_page_title,
