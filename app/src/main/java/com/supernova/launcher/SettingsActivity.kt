@@ -852,7 +852,13 @@ class SettingsActivity : AppCompatActivity() {
     private val subPageParents = mapOf(
         R.string.desktop_search_bar to R.string.settings_section_home,
         R.string.drawer_search_bar to R.string.settings_section_drawer,
-        R.string.drawer_groups to R.string.settings_section_drawer
+        R.string.drawer_groups to R.string.settings_section_drawer,
+        R.string.dev_page_animation to R.string.developer_options,
+        R.string.dev_page_zoom to R.string.developer_options,
+        R.string.dev_page_bloom to R.string.developer_options,
+        R.string.dev_page_title to R.string.developer_options,
+        R.string.dev_page_position to R.string.developer_options,
+        R.string.dev_page_debug to R.string.developer_options
     )
 
     // The Drawer groups page is the pane's, not the list's. A search from
@@ -1096,7 +1102,9 @@ class SettingsActivity : AppCompatActivity() {
         binding.settingsTabs.isVisible = root
         binding.rootSearch.isVisible = root
         binding.settingsToolbar.isVisible = !root
-        binding.settingsMoreButton.isVisible = section?.title == R.string.developer_options && !searchActive
+        binding.settingsMoreButton.isVisible = !searchActive && section?.title?.let {
+            it == R.string.developer_options || subPageParents[it] == R.string.developer_options
+        } == true
         // A restored page or a search result can change tabs without a tap.
         if (root && binding.settingsTabs.selectedTabPosition != currentTab.ordinal) {
             binding.settingsTabs.getTabAt(currentTab.ordinal)?.select()

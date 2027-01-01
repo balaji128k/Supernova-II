@@ -1355,10 +1355,6 @@
     <string name="dev_more">More options</string>
     <string name="dev_copy_values">Copy values</string>
     <string name="dev_reset">Reset to defaults</string>
-    <string name="dev_group_home">Home screen</string>
-    <string name="dev_group_animations">Animations</string>
-    <string name="dev_group_folder">Folder</string>
-    <string name="dev_group_debug">Debug</string>
     <string name="dev_surround">Surrounding items behind a Zoom folder</string>
     <string name="dev_open_duration">Open duration</string>
     <string name="dev_close_duration">Close duration</string>
@@ -1376,4 +1372,10 @@
     <string name="dev_top">Highest the title goes</string>
     <string name="dev_bottom">Lowest the apps go</string>
     <string name="dev_outlines">Show layout outlines and view names</string>
+    <string name="dev_page_animation">Animation</string>
+    <string name="dev_page_zoom">Zoom</string>
+    <string name="dev_page_bloom">Bloom</string>
+    <string name="dev_page_title">Title and spacing</string>
+    <string name="dev_page_position">Position</string>
+    <string name="dev_page_debug">Debug</string>
 </resources>

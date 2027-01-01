@@ -23,8 +23,13 @@ import java.util.WeakHashMap
 // the layout outlines switch. Every change is saved at once and used by the
 // next folder opened.
 internal object DevOptions {
-    // pick shows a choice menu; refresh redraws the page's values.
-    fun section(context: Context, pick: (Choice) -> Unit, refresh: () -> Unit): SettingsSection {
+    // pick shows a choice menu; refresh redraws the values; open goes to a page.
+    fun sections(
+        context: Context,
+        pick: (Choice) -> Unit,
+        refresh: () -> Unit,
+        open: (Int) -> Unit
+    ): List<SettingsSection> {
         fun now() = FolderTuning.load(context)
         fun change(next: (FolderTuning) -> FolderTuning) = next(now()).save(context)
 
@@ -52,32 +57,42 @@ internal object DevOptions {
             }
         )
 
-        return SettingsSection(
-            R.string.developer_options,
-            listOf(
-                SettingItem.Header(R.string.dev_group_home),
-                choice(R.string.dev_surround, FolderTuning.SURROUND_NAMES, { it.surround }) { copy(surround = it) },
+        fun page(title: Int, vararg items: SettingItem) = SettingsSection(title, items.toList())
 
-                SettingItem.Header(R.string.dev_group_animations),
+        val pages = listOf(
+            page(
+                R.string.dev_page_animation,
                 slider(R.string.dev_open_duration, 100, 1200, 10, " ms", { it.openMs }) { copy(openMs = it) },
                 slider(R.string.dev_close_duration, 80, 1000, 10, " ms", { it.closeMs }) { copy(closeMs = it) },
                 choice(R.string.dev_open_curve, FolderTuning.CURVE_NAMES, { it.openCurve }) { copy(openCurve = it) },
                 choice(R.string.dev_close_curve, FolderTuning.CURVE_NAMES, { it.closeCurve }) { copy(closeCurve = it) },
                 slider(R.string.dev_app_start, 5, 90, 5, "%", { it.appStartPct }) { copy(appStartPct = it) },
-                slider(R.string.dev_bloom_home, 70, 100, 1, "%", { it.bloomHomePct }) { copy(bloomHomePct = it) },
+                slider(R.string.dev_home_fade, 30, 100, 5, "%", { it.homeFadePct }) { copy(homeFadePct = it) }
+            ),
+            page(
+                R.string.dev_page_zoom,
                 slider(R.string.dev_zoom_scale, 40, 900, 10, "%", { it.zoomHomePct }) { copy(zoomHomePct = it) },
-                slider(R.string.dev_home_fade, 30, 100, 5, "%", { it.homeFadePct }) { copy(homeFadePct = it) },
-
-                SettingItem.Header(R.string.dev_group_folder),
+                choice(R.string.dev_surround, FolderTuning.SURROUND_NAMES, { it.surround }) { copy(surround = it) }
+            ),
+            page(
+                R.string.dev_page_bloom,
+                slider(R.string.dev_bloom_home, 70, 100, 1, "%", { it.bloomHomePct }) { copy(bloomHomePct = it) }
+            ),
+            page(
+                R.string.dev_page_title,
                 slider(R.string.dev_title_size, 18, 44, 1, " sp", { it.titleSp }) { copy(titleSp = it) },
                 slider(R.string.dev_title_gap, 0, 80, 2, " dp", { it.titleGapDp }) { copy(titleGapDp = it) },
                 slider(R.string.dev_row_gap, 0, 48, 2, " dp", { it.rowGapDp }) { copy(rowGapDp = it) },
-                slider(R.string.dev_grid_width, 55, 90, 1, "%", { it.gridWidthPct }) { copy(gridWidthPct = it) },
+                slider(R.string.dev_grid_width, 55, 90, 1, "%", { it.gridWidthPct }) { copy(gridWidthPct = it) }
+            ),
+            page(
+                R.string.dev_page_position,
                 slider(R.string.dev_follow, 0, 100, 5, "%", { it.followPct }) { copy(followPct = it) },
                 slider(R.string.dev_top, 4, 30, 1, "%", { it.topPct }) { copy(topPct = it) },
-                slider(R.string.dev_bottom, 55, 95, 1, "%", { it.bottomPct }) { copy(bottomPct = it) },
-
-                SettingItem.Header(R.string.dev_group_debug),
+                slider(R.string.dev_bottom, 55, 95, 1, "%", { it.bottomPct }) { copy(bottomPct = it) }
+            ),
+            page(
+                R.string.dev_page_debug,
                 SettingItem.Toggle(
                     R.string.dev_outlines,
                     get = { now().outlines },
@@ -88,6 +103,12 @@ internal object DevOptions {
                 )
             )
         )
+        // The first page only links to the others.
+        val index = SettingsSection(
+            R.string.developer_options,
+            pages.map { page -> SettingItem.Row(page.title, onClick = { open(page.title) }) }
+        )
+        return listOf(index) + pages
     }
 
     fun copyValues(context: Context) {

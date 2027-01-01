@@ -2143,7 +2143,9 @@ object SettingsCatalogue {
                 )
             }
         ),
-        com.supernova.launcher.ui.DevOptions.section(context, actions.pickChoice, actions.refreshDevOptions)
+        *com.supernova.launcher.ui.DevOptions.sections(
+            context, actions.pickChoice, actions.refreshDevOptions, actions.openSection
+        ).toTypedArray()
     )
     }
 
