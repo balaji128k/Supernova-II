@@ -32,8 +32,8 @@ internal class FolderBackdrop private constructor(
     private val restingAt: Map<View, Pair<Float, Float>>,
     // ZOOM: how far the folder's icon has to travel to reach the middle of
     // the screen. Scaling about the icon alone leaves it where it was.
-    val shiftX: Float,
-    val shiftY: Float
+    private val shiftX: Float,
+    private val shiftY: Float
 ) {
     private var live = true
     private val openedAlpha = opened?.alpha ?: 1f
